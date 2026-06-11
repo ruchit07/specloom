@@ -63,7 +63,7 @@ function statePath(root, slug) {
   return path.join(flowDir(root), `${slug}.json`);
 }
 
-function listFlows(root) {
+export function listFlows(root) {
   const dir = flowDir(root);
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
@@ -95,9 +95,24 @@ export function flowState(root, feature) {
   return active[0];
 }
 
+// Title for naming: the first markdown heading, or the first non-empty line.
+export function titleOf(description) {
+  for (const line of description.split('\n')) {
+    const t = line.trim();
+    if (t) return t.replace(/^#+\s*/, '');
+  }
+  return description;
+}
+
 // Start a new feature at stage 1. Seeds the prose as a note block in the workspace.
-export function startFlow(root, description) {
-  if (!description || !description.trim()) throw new Error('flow start needs a requirement description');
+// A requirement can be handed over as-is from a markdown file via `from`.
+// @spec:REQ-FLOWFROM#08d439b1
+export function startFlow(root, description, { from = null } = {}) {
+  if (from) {
+    if (!fs.existsSync(from)) throw new Error(`requirements file not found: ${from}`);
+    description = fs.readFileSync(from, 'utf8').trim();
+  }
+  if (!description || !description.trim()) throw new Error('flow start needs a requirement description or --from <file>');
   // Next number = max existing + 1, so deleting a flow file never recycles an id.
   const existing = listFlows(root);
   const maxN = existing.reduce((max, s) => {
@@ -105,7 +120,7 @@ export function startFlow(root, description) {
     return m ? Math.max(max, Number(m[1])) : max;
   }, 0);
   const feature = `FEAT-${String(maxN + 1).padStart(3, '0')}`;
-  const slug = `${feature.toLowerCase()}-${slugify(description)}`;
+  const slug = `${feature.toLowerCase()}-${slugify(titleOf(description))}`;
   const state = { feature, slug, description: description.trim(), stage: STAGES[0].id, gates: {} };
   saveState(root, state);
 
@@ -149,9 +164,14 @@ export function flowNext(root, feature) {
   }
   const def = stageDef(state.stage);
   const outputs = def.outputs[0] === '__code__' ? 'code + tests (no new spec block types)' : def.outputs.map((t) => typePrefix(t) + '-*').join(', ');
+  // Multi-line requirements (handed over via --from) live in intent.loom; the
+  // instruction stays one line and points there instead of dumping the file.
+  const requirement = state.description.includes('\n')
+    ? `${titleOf(state.description)}  (full text: specs/${state.slug}/intent.loom)`
+    : state.description;
   const lines = [
     `STAGE: ${def.id}   FEATURE: ${state.feature}   PERSONA(S): ${def.personas.join(' + ')}`,
-    `Requirement: ${state.description}`,
+    `Requirement: ${requirement}`,
     ``,
     `Produce ONLY these block types into specs/${state.slug}/ : ${outputs}`,
   ];

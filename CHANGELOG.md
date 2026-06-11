@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-06-11
+
+Autopilot: hand over a requirement, answer three in-chat checkpoints, get a shipped feature with the full paper trail.
+
+- **Reworked `specloom-ship` playbook** (`command all`): the agent drives all seven stages itself — no human terminal commands. Exactly three human checkpoints: spec review (discover→plan batched), code review (build+verify), release go/no-go. Approving blocks / running `flow approve` is forbidden except immediately after an explicit in-chat approval; the engine's mechanical gates still make stage-skipping impossible.
+- **`flow start --from <file>`**: hand over a requirements markdown file as-is. The full content seeds `specs/<slug>/intent.loom`; the slug derives from the first heading; `flow next` stays one line and points at the intent file.
+- **`specloom export [FEAT] [--out docs]`** (+ `exportFeature` API): deterministically renders a feature's blocks into stakeholder docs — `spec.md`, `architecture.md`, one ADR per `DEC-*` block under `decisions/`, `verification.md`, `release.md`. Blocks remain the source of truth; empty sections write no file; re-export is byte-identical.
+- 3 new e2e tests (15 total), each acceptance line mapped 1:1; specs `REQ-FLOWFROM`, `REQ-EXPORT`, `REQ-AUTOPILOT` anchored and gating CI.
+
 ## 0.1.0 — 2026-06-11
 
 Initial release.

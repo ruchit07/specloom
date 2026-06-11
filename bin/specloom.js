@@ -9,6 +9,7 @@ import { adapt } from '../src/adapters.js';
 import { init } from '../src/init.js';
 import { startFlow, flowStatus, flowNext, flowApprove, flowReject } from '../src/flow.js';
 import { emitCommands } from '../src/command.js';
+import { exportFeature } from '../src/export.js';
 
 // The CLI is designed to be piped (`compile | pbcopy`, `ls | head`). A consumer
 // closing the pipe early must end us quietly, not crash with a stack trace.
@@ -55,7 +56,8 @@ const USAGE = `specloom <command>
   hash    REQ-001 [--root specs]                        print @spec:REQ-001#<hash>
   ls      [--root specs]                                list all blocks
   command [claude|cursor|copilot|windsurf|generic|all]  emit the ship orchestration playbook
-  flow start "<requirement>"                            begin a feature at stage 1 (discover)
+  export  [FEAT-001] [--out docs] [--root .]            render a feature's blocks to markdown docs
+  flow start "<requirement>" | --from req.md            begin a feature at stage 1 (discover)
   flow status [FEAT-001]                                show stage / persona / outputs / gate
   flow next   [FEAT-001]                                print the agent instruction for the stage
   flow approve [FEAT-001] [--src .]                     run the gate; advance on pass (exit 1 if blocked)
@@ -142,13 +144,24 @@ function main() {
         break;
       }
 
+      case 'export': {
+        const r = exportFeature(flags.root || '.', positional[0], { out: flags.out || 'docs' });
+        if (r.written.length === 0) {
+          process.stdout.write(`nothing to export for ${r.feature} (no blocks in specs/${r.slug}/)\n`);
+          break;
+        }
+        for (const f of r.written) process.stdout.write(`wrote ${f}\n`);
+        break;
+      }
+
       case 'flow': {
         const sub = positional[0];
         const root = flags.root || '.';
         switch (sub) {
           case 'start': {
             const desc = positional.slice(1).join(' ').trim();
-            const state = startFlow(root, desc);
+            if (flags.from === true) fail('--from needs a file path');
+            const state = startFlow(root, desc, { from: flags.from || null });
             process.stdout.write(
               `started ${state.feature} (${state.slug}) at stage "${state.stage}"\n` +
                 `seeded specs/${state.slug}/intent.loom\n` +

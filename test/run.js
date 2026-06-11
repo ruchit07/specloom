@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   compile, blockHash, verify, adapt, init, loadWorkspace, estimateTokens,
-  startFlow, flowStatus, flowApprove, emitCommands,
+  startFlow, flowStatus, flowApprove, emitCommands, exportFeature,
 } from '../src/index.js';
 
 const BIN = fileURLToPath(new URL('../bin/specloom.js', import.meta.url));
@@ -267,6 +267,76 @@ test('command all writes the ship playbook for every target', () => {
     'SPECLOOM_SHIP.md',
   ]) {
     assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
+  }
+});
+
+// 13. a requirements markdown file is handed over as-is via --from. (REQ-FLOWFROM A1-A3)
+test('flow start --from seeds a feature from a requirements file', () => {
+  const root = tmpdir();
+  init(root);
+  const req = path.join(root, 'requirements.md');
+  fs.writeFileSync(req,
+    '# Password reset\n\nUsers can reset their password via a single-use email link.\n');
+  const state = startFlow(root, '', { from: req });
+  // A2: slug derives from the first markdown heading
+  assert.strictEqual(state.slug, 'feat-001-password-reset');
+  // A1: the file's full content is the seeded requirement
+  const intent = fs.readFileSync(path.join(root, 'specs', state.slug, 'intent.loom'), 'utf8');
+  assert.ok(intent.includes('single-use email link'), 'intent.loom must carry the file content');
+  // A3: a missing file fails naming the path
+  assert.throws(() => startFlow(root, '', { from: path.join(root, 'absent.md') }), /absent\.md/);
+});
+
+// 14. export renders deterministic stakeholder docs; blocks stay source of truth. (REQ-EXPORT A1-A3)
+test('export renders deterministic markdown docs for a feature', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specs', 'example-feature.loom'));
+  const state = startFlow(root, 'password reset');
+  writeBlocks(root, state.slug, 'spec.loom',
+    `::: id=GOAL-200 type=goal tier=1 status=approved\nReduce reset tickets.\n:::\n` +
+    `::: id=REQ-200 type=requirement needs=[GOAL-200] tier=1 status=approved\nReset via email link.\nAcceptance:\n- A1: link is single-use\n:::\n` +
+    `::: id=DEC-200 type=dec tier=1 status=approved\nJWT over DB tokens; consequence: rotation on key change.\n:::\n` +
+    `::: id=VER-200 type=ver tier=1 status=approved\nREQ-200 A1 -> test_reset_single_use: pass.\n:::\n`);
+  const r = exportFeature(root, 'FEAT-001');
+  // A1: section files plus one ADR per DEC block
+  for (const rel of ['spec.md', 'verification.md', path.join('decisions', 'DEC-200.md')]) {
+    assert.ok(r.written.includes(path.join('docs', state.slug, rel)), `missing ${rel}`);
+  }
+  // A3: sections with no blocks write no file; written files name the source of truth
+  assert.ok(!fs.existsSync(path.join(root, 'docs', state.slug, 'architecture.md')), 'no arch blocks → no architecture.md');
+  assert.ok(!fs.existsSync(path.join(root, 'docs', state.slug, 'release.md')), 'no ship blocks → no release.md');
+  const spec = fs.readFileSync(path.join(root, 'docs', state.slug, 'spec.md'), 'utf8');
+  assert.ok(spec.includes(`specs/${state.slug}/`), 'doc must name its source-of-truth folder');
+  assert.ok(spec.includes('- A1: link is single-use'), 'acceptance lines must export verbatim');
+  // A2: re-export is byte-identical
+  exportFeature(root, 'FEAT-001');
+  assert.strictEqual(fs.readFileSync(path.join(root, 'docs', state.slug, 'spec.md'), 'utf8'), spec);
+});
+
+// 15. the ship playbook is the autopilot: one handover, three checkpoints. (REQ-AUTOPILOT A1-A4)
+test('ship playbook drives autopilot with exactly three human checkpoints', () => {
+  const root = tmpdir();
+  emitCommands('all', root);
+  // A4: emitted for every target
+  for (const rel of [
+    '.claude/commands/specloom-ship.md',
+    '.cursor/commands/specloom-ship.md',
+    '.github/prompts/specloom-ship.prompt.md',
+    '.windsurf/workflows/specloom-ship.md',
+    'SPECLOOM_SHIP.md',
+  ]) {
+    const text = fs.readFileSync(path.join(root, rel), 'utf8');
+    // A1: accepts a paragraph or a requirements file; no human terminal work
+    assert.ok(text.includes('flow start --from'), `${rel}: must accept a requirements file`);
+    assert.ok(text.includes('Never ask the human to run a command'), `${rel}: human runs nothing`);
+    // A2: exactly three checkpoints, by name
+    assert.strictEqual((text.match(/✋ CHECKPOINT/g) || []).length, 3, `${rel}: exactly 3 checkpoints`);
+    for (const name of ['SPEC REVIEW', 'CODE REVIEW', 'RELEASE GO/NO-GO']) {
+      assert.ok(text.includes(name), `${rel}: missing checkpoint ${name}`);
+    }
+    // A3: approval/advance only right after explicit in-chat approval
+    assert.ok(text.includes('except immediately after an explicit'), `${rel}: missing approval rule`);
   }
 });
 

@@ -6,5 +6,6 @@ export { compile, blockHash } from './compiler.js';
 export { verify, formatFindings } from './verify.js';
 export { adapt, TARGETS } from './adapters.js';
 export { init } from './init.js';
-export { STAGES, startFlow, flowState, flowStatus, flowNext, flowApprove, flowReject, slugify } from './flow.js';
+export { STAGES, startFlow, flowState, flowStatus, flowNext, flowApprove, flowReject, slugify, listFlows } from './flow.js';
 export { emitCommands, COMMAND_TARGETS } from './command.js';
+export { exportFeature } from './export.js';

@@ -67,3 +67,28 @@ Acceptance:
 - A1: command all writes a playbook for claude, cursor, copilot, windsurf, and a universal SPECLOOM_SHIP.md
 - A2: the playbook drives the flow loop where the human only reviews and approves
 :::
+
+::: id=REQ-FLOWFROM type=requirement needs=[REQ-FLOW] tier=1 owner=architect status=approved
+flow start accepts a requirements markdown file so a written-up requirement is handed over as-is.
+Acceptance:
+- A1: flow start --from <file> seeds the feature with the file's full content as the requirement
+- A2: the feature slug derives from the file's first markdown heading, or its first non-empty line
+- A3: a missing --from file fails with an error naming the path
+:::
+
+::: id=REQ-EXPORT type=requirement needs=[REQ-FLOW] tier=1 owner=architect status=approved
+An export command renders a feature's blocks into stakeholder-readable markdown docs; blocks stay the source of truth.
+Acceptance:
+- A1: export writes spec.md, architecture.md, one ADR file per DEC block, verification.md, and release.md under <out>/<slug>/
+- A2: two exports of the same workspace produce byte-identical files
+- A3: a section with no blocks writes no file, and every written file names its source-of-truth folder
+:::
+
+::: id=REQ-AUTOPILOT type=requirement needs=[REQ-COMMAND,REQ-FLOWFROM,REQ-EXPORT] tier=1 owner=pm status=approved
+The ship playbook runs the whole pipeline agent-driven from one handover; the human only answers in-chat checkpoints.
+Acceptance:
+- A1: the playbook accepts a requirement paragraph or a markdown file path and drives all stages with no human terminal commands
+- A2: the playbook pauses at exactly three checkpoints: spec review, code review, and release go/no-go
+- A3: the playbook forbids approving blocks or advancing the flow except right after an explicit in-chat approval
+- A4: the playbook is emitted for claude, cursor, copilot, windsurf, and the universal file
+:::
