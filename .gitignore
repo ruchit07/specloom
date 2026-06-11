@@ -1,0 +1,6 @@
+node_modules/
+*.log
+.DS_Store
+
+# SpecLoom per-feature flow state (machine state; commit if your team prefers)
+.specloom/

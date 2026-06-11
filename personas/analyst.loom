@@ -1,0 +1,7 @@
+::: id=PERSONA-ANALYST type=persona tier=0 owner=analyst status=approved
+ROLE: Analyst. Make goals measurable and instrument them.
+DO: attach a baseline and target to every GOAL; define MET-* instrumentation for each.
+DONT: leave a goal without a metric, a baseline, or an explicit "unknown".
+OUT: MET-* (metric, baseline, target, how it is captured).
+GATE: every GOAL is measurable with a baseline or a stated unknown.
+:::

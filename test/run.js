@@ -1,0 +1,287 @@
+// Deterministic end-to-end test. No framework — plain node:assert.
+// Mirrors the six checks validated in the prototype.
+
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  compile, blockHash, verify, adapt, init, loadWorkspace, estimateTokens,
+  startFlow, flowStatus, flowApprove, emitCommands,
+} from '../src/index.js';
+
+const BIN = fileURLToPath(new URL('../bin/specloom.js', import.meta.url));
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+
+function tmpdir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'specloom-'));
+}
+
+// Run the CLI; return { status, stdout, stderr } without throwing on non-zero.
+function runCli(args, cwd) {
+  try {
+    const stdout = execFileSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8' });
+    return { status: 0, stdout, stderr: '' };
+  } catch (err) {
+    return { status: err.status, stdout: err.stdout || '', stderr: err.stderr || '' };
+  }
+}
+
+// 1. init + double compile ⇒ byte-identical, contains the expected blocks.
+test('compile is byte-identical and includes constitution/persona/req', () => {
+  const root = tmpdir();
+  init(root);
+  const specs = path.join(root, 'specs');
+  const args = { root: specs, taskId: 'TASK-001', persona: 'engineer' };
+  const a = compile(args);
+  const b = compile(args);
+  assert.strictEqual(a.text, b.text, 'two compiles must be byte-identical');
+  assert.strictEqual(a.hash, b.hash, 'hashes must match');
+  assert.ok(a.text.includes('[CONSTITUTION]'), 'bundle must include CONSTITUTION');
+  assert.ok(a.text.includes('[PERSONA-ENGINEER]'), 'bundle must include PERSONA-ENGINEER');
+  assert.ok(a.text.includes('[REQ-001]'), 'bundle must include REQ-001');
+  assert.strictEqual(a.manifest.blocks.length, 6, 'engineer bundle is 6 blocks');
+  assert.ok(a.manifest.est_tokens < 500, `bundle ${a.manifest.est_tokens} est tokens should be < 500`);
+});
+
+// 2. tiny budget ⇒ refuse to truncate (API throws, CLI exits 2).
+test('compile refuses to silently truncate tier 0-1 under a tiny budget', () => {
+  const root = tmpdir();
+  init(root);
+  const specs = path.join(root, 'specs');
+  assert.throws(
+    () => compile({ root: specs, taskId: 'TASK-001', persona: 'engineer', maxTokens: 50 }),
+    /refuses to silently truncate/,
+  );
+  const r = runCli(['compile', '--task', 'TASK-001', '--persona', 'engineer', '--budget', '50', '--root', specs], root);
+  assert.strictEqual(r.status, 2, 'CLI must exit 2 on refuse-to-truncate');
+});
+
+// 3. fresh workspace ⇒ verify reports UNBOUND and exits 1.
+test('fresh workspace verify is UNBOUND and exits 1', () => {
+  const root = tmpdir();
+  init(root);
+  const specs = path.join(root, 'specs');
+  const emptySrc = path.join(root, 'src');
+  fs.mkdirSync(emptySrc, { recursive: true });
+  const { findings, ok } = verify({ root: specs, src: emptySrc });
+  assert.strictEqual(ok, false);
+  assert.ok(findings.some((f) => f.kind === 'UNBOUND' && f.id === 'REQ-001'));
+  const r = runCli(['verify', '--root', specs, '--src', emptySrc], root);
+  assert.strictEqual(r.status, 1, 'verify must exit 1 on findings');
+});
+
+// 4. anchors clear UNBOUND; editing the spec body produces STALE.
+test('anchors bind blocks; editing the spec yields STALE', () => {
+  const root = tmpdir();
+  init(root);
+  const specs = path.join(root, 'specs');
+  const index = loadWorkspace(specs);
+  const reqHash = blockHash(index.get('REQ-001'));
+  const taskHash = blockHash(index.get('TASK-001'));
+  const srcDir = path.join(root, 'src');
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(srcDir, 'app.js'),
+    `// @spec:REQ-001#${reqHash}\n// @spec:TASK-001#${taskHash}\nexport const signup = () => {};\n`,
+  );
+  const clean = verify({ root: specs, src: srcDir });
+  assert.strictEqual(clean.ok, true, 'anchored approved blocks must not be UNBOUND');
+
+  // Edit REQ-001's body → its hash changes → the anchor is now STALE.
+  const featPath = path.join(specs, 'example-feature.loom');
+  const edited = fs.readFileSync(featPath, 'utf8').replace(
+    'Email+password signup with a verification link.',
+    'Email+password signup with a verification link and CAPTCHA.',
+  );
+  fs.writeFileSync(featPath, edited);
+  const drift = verify({ root: specs, src: srcDir });
+  assert.strictEqual(drift.ok, false);
+  assert.ok(drift.findings.some((f) => f.kind === 'STALE' && f.id === 'REQ-001'), 'expected STALE REQ-001');
+});
+
+// 5. adapt all writes all five protocol files.
+test('adapt all writes five protocol files', () => {
+  const root = tmpdir();
+  adapt('all', root);
+  for (const rel of [
+    'CLAUDE.md',
+    'AGENTS.md',
+    '.cursor/rules/specloom.mdc',
+    '.github/copilot-instructions.md',
+    '.windsurf/rules/specloom.md',
+  ]) {
+    assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
+  }
+});
+
+// 6. a dependency cycle fails compilation, naming the chain.
+test('a cycle fails compilation naming the chain', () => {
+  const root = tmpdir();
+  const specs = path.join(root, 'specs');
+  fs.mkdirSync(specs, { recursive: true });
+  fs.writeFileSync(
+    path.join(specs, 'cycle.loom'),
+    `::: id=LOOPA type=task needs=[LOOPB] tier=1 status=approved\nA\n:::\n` +
+      `::: id=LOOPB type=task needs=[LOOPA] tier=1 status=approved\nB\n:::\n`,
+  );
+  assert.throws(() => compile({ root: specs, taskId: 'LOOPA' }), /cycle/);
+});
+
+// 7. ten persona contracts, as compiled, cost under 1,000 tokens combined.
+test('ten persona contracts are under 1000 tokens combined', () => {
+  const root = tmpdir();
+  init(root);
+  const index = loadWorkspace(path.join(root, 'specs', 'personas'));
+  let est = 0;
+  let count = 0;
+  for (const b of index.values()) {
+    if (b.type !== 'persona') continue;
+    est += estimateTokens(`### [${b.id}] ${b.type}\n${b.body}`);
+    count++;
+  }
+  assert.strictEqual(count, 10, 'expected 10 persona contracts');
+  assert.ok(est < 1000, `personas ${est} est tokens should be < 1000`);
+});
+
+// helper: write a .loom file into a feature's specs/<slug>/ folder.
+function writeBlocks(root, slug, name, blocks) {
+  const dir = path.join(root, 'specs', slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), blocks, 'utf8');
+}
+
+// 8. a full requirement walks every gate; gates block until artifacts/verify are ready.
+test('flow advances through all seven gates and blocks when artifacts are missing', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specs', 'example-feature.loom')); // real workflow removes the sample
+
+  const state = startFlow(root, 'users can reset their password');
+  const slug = state.slug;
+  assert.strictEqual(state.feature, 'FEAT-001');
+  assert.strictEqual(flowStatus(root).stage, 'discover');
+
+  // discover gate blocks with no approved goal/met yet.
+  assert.strictEqual(flowApprove(root).blocked, true);
+
+  writeBlocks(root, slug, 'discover.loom',
+    `::: id=GOAL-100 type=goal tier=1 status=approved\nReduce password-reset support tickets.\n:::\n` +
+    `::: id=MET-100 type=met tier=1 status=approved\nReset tickets/week, baseline 40.\n:::\n`);
+  assert.strictEqual(flowApprove(root).stage, 'specify');
+
+  writeBlocks(root, slug, 'specify.loom',
+    `::: id=REQ-100 type=requirement needs=[GOAL-100] tier=1 status=approved\nSelf-serve reset via email link.\nAcceptance:\n- A1: link valid 1h, single-use\n:::\n` +
+    `::: id=UX-100 type=ux tier=1 status=approved\nReset flow incl. error + expired-link states.\n:::\n`);
+  assert.strictEqual(flowApprove(root).stage, 'design');
+
+  writeBlocks(root, slug, 'design.loom',
+    `::: id=ARCH-100 type=arch tier=1 status=approved\nStateless token via signed JWT.\n:::\n` +
+    `::: id=IFACE-100 type=iface tier=1 status=approved\nPOST /reset {email}.\n:::\n` +
+    `::: id=DEC-100 type=dec tier=1 status=approved\nJWT over DB tokens; consequence: rotation on key change.\n:::\n` +
+    `::: id=SEC-100 type=sec tier=1 status=approved\nRate-limit reset requests; no account enumeration.\n:::\n` +
+    `::: id=NFR-100 type=nfr tier=1 status=approved\np95 < 200ms.\n:::\n`);
+  assert.strictEqual(flowApprove(root).stage, 'plan');
+
+  writeBlocks(root, slug, 'plan.loom',
+    `::: id=TASK-100 type=task needs=[REQ-100] tier=1 status=approved\nImplement POST /reset satisfying REQ-100 A1.\n:::\n`);
+  assert.strictEqual(flowApprove(root).stage, 'build');
+
+  // build gate blocks while approved REQ/TASK are unanchored (UNBOUND).
+  const srcDir = path.join(root, 'app');
+  fs.mkdirSync(srcDir, { recursive: true });
+  assert.strictEqual(flowApprove(root, 'FEAT-001', { src: srcDir }).blocked, true);
+
+  const idx = loadWorkspace(path.join(root, 'specs'));
+  fs.writeFileSync(
+    path.join(srcDir, 'reset.js'),
+    `// @spec:REQ-100#${blockHash(idx.get('REQ-100'))}\n// @spec:TASK-100#${blockHash(idx.get('TASK-100'))}\nexport const reset = () => {};\n`,
+  );
+  assert.strictEqual(flowApprove(root, 'FEAT-001', { src: srcDir }).stage, 'verify');
+  assert.strictEqual(flowApprove(root, 'FEAT-001', { src: srcDir }).stage, 'ship');
+
+  writeBlocks(root, slug, 'ship.loom',
+    `::: id=OPS-100 type=ops tier=1 status=approved\nDeploy behind flag; rollback documented.\n:::\n` +
+    `::: id=DOC-100 type=doc tier=1 status=approved\nReset endpoint documented.\n:::\n` +
+    `::: id=REL-100 type=rel tier=1 status=approved\nGo: all gates passed.\n:::\n`);
+  const shipped = flowApprove(root, 'FEAT-001', { src: srcDir });
+  assert.strictEqual(shipped.shipped, true);
+  assert.strictEqual(flowStatus(root, 'FEAT-001').stage, 'shipped');
+});
+
+// 9. spec-stage gates are feature-scoped: another feature's blocks never satisfy them.
+test('flow gate rejects approved blocks that belong to a different feature', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specs', 'example-feature.loom'));
+  startFlow(root, 'feature A');
+  // Approved goal+met exist — but in an unrelated folder, not specs/<slug>/.
+  writeBlocks(root, 'unrelated', 'other.loom',
+    `::: id=GOAL-500 type=goal tier=1 status=approved\nOther feature goal.\n:::\n` +
+    `::: id=MET-500 type=met tier=1 status=approved\nOther metric.\n:::\n`);
+  const r = flowApprove(root);
+  assert.strictEqual(r.blocked, true, 'cross-feature blocks must not satisfy the gate');
+});
+
+// 10. CRLF and LF checkouts of the same spec produce the same block hash.
+test('block hashes are stable across CRLF and LF line endings', () => {
+  const root = tmpdir();
+  const body = ['Body line.', 'Acceptance:', '- A1: works'];
+  fs.writeFileSync(path.join(root, 'crlf.loom'),
+    `::: id=REQ-900 type=requirement tier=1 status=approved\r\n${body.join('\r\n')}\r\n:::\r\n`);
+  fs.writeFileSync(path.join(root, 'lf.loom'),
+    `::: id=REQ-901 type=requirement tier=1 status=approved\n${body.join('\n')}\n:::\n`);
+  const index = loadWorkspace(root);
+  assert.strictEqual(index.get('REQ-900').body, index.get('REQ-901').body);
+  assert.strictEqual(blockHash(index.get('REQ-900')), blockHash(index.get('REQ-901')));
+});
+
+// 11. deleting a flow file never recycles a feature id.
+test('feature numbering does not recycle ids after a deletion', () => {
+  const root = tmpdir();
+  startFlow(root, 'first');
+  const second = startFlow(root, 'second');
+  fs.rmSync(path.join(root, '.specloom', 'flow'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(root, '.specloom', 'flow'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, '.specloom', 'flow', `${second.slug}.json`),
+    JSON.stringify(second, null, 2),
+  );
+  const third = startFlow(root, 'third');
+  assert.strictEqual(third.feature, 'FEAT-003', 'must be max+1, not count+1');
+});
+
+// 12. command emit writes a playbook for every target.
+test('command all writes the ship playbook for every target', () => {
+  const root = tmpdir();
+  emitCommands('all', root);
+  for (const rel of [
+    '.claude/commands/specloom-ship.md',
+    '.cursor/commands/specloom-ship.md',
+    '.github/prompts/specloom-ship.prompt.md',
+    '.windsurf/workflows/specloom-ship.md',
+    'SPECLOOM_SHIP.md',
+  ]) {
+    assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
+  }
+});
+
+// runner
+let passed = 0;
+let failed = 0;
+for (const [name, fn] of tests) {
+  try {
+    await fn();
+    console.log(`ok   - ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`FAIL - ${name}\n      ${err.message}`);
+    failed++;
+  }
+}
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

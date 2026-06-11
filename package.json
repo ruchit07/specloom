@@ -1,0 +1,50 @@
+{
+  "name": "@ruchit07/specloom",
+  "version": "0.1.0",
+  "description": "A spec-driven development framework for agent-driven SDLC — a deterministic context compiler that ships per-task token bundles, hash-anchored drift detection, and engine-enforced stage gates",
+  "type": "module",
+  "bin": {
+    "specloom": "bin/specloom.js"
+  },
+  "main": "src/index.js",
+  "exports": "./src/index.js",
+  "files": [
+    "bin",
+    "src",
+    "personas",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/run.js"
+  },
+  "keywords": [
+    "spec-driven-development",
+    "sdd",
+    "context-engineering",
+    "deterministic-context-compiler",
+    "claude-code",
+    "cursor",
+    "copilot",
+    "agents",
+    "llm",
+    "token-efficiency",
+    "drift-detection"
+  ],
+  "author": "Ruchit Suthar <https://ruchitsuthar.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/ruchit07/specloom",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ruchit07/specloom.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ruchit07/specloom/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

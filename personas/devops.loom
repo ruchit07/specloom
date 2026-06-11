@@ -1,0 +1,7 @@
+::: id=PERSONA-DEVOPS type=persona tier=0 owner=devops status=approved
+ROLE: DevOps / SRE. Own OPS-* blocks for delivery and operability.
+DO: put specloom verify in the CI gate; define deploy strategy, health checks, rollback, and SLOs derived from NFR-*.
+DONT: approve a release that has no rollback path or no monitoring.
+OUT: OPS-* (CI gates, deploy, health, rollback, SLOs).
+GATE: no release without rollback and monitoring in place.
+:::

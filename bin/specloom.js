@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+// SpecLoom CLI. Flag parsing is hand-rolled (`--name value`).
+// Errors print `[specloom] error: ...` and exit 2. `verify` exits 1 on findings.
+
+import { loadWorkspace } from '../src/parser.js';
+import { compile, blockHash } from '../src/compiler.js';
+import { verify, formatFindings } from '../src/verify.js';
+import { adapt } from '../src/adapters.js';
+import { init } from '../src/init.js';
+import { startFlow, flowStatus, flowNext, flowApprove, flowReject } from '../src/flow.js';
+import { emitCommands } from '../src/command.js';
+
+// The CLI is designed to be piped (`compile | pbcopy`, `ls | head`). A consumer
+// closing the pipe early must end us quietly, not crash with a stack trace.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err) => {
+    if (err.code === 'EPIPE') process.exit(0);
+    throw err;
+  });
+}
+
+function parseFlags(args) {
+  const flags = {};
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        flags[key] = true;
+      } else {
+        flags[key] = next;
+        i++;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { flags, positional };
+}
+
+function fail(msg) {
+  process.stderr.write(`[specloom] error: ${msg}\n`);
+  process.exit(2);
+}
+
+const USAGE = `specloom <command>
+
+  init                                                  scaffold specs/
+  adapt [claude|cursor|copilot|agents|windsurf|all]     emit protocol files
+  compile --task TASK-001 [--persona engineer]
+          [--budget 8000] [--root specs]                bundle -> stdout; stats -> stderr
+  verify  [--root specs] [--src .]                      drift gate; exit 1 on findings
+  hash    REQ-001 [--root specs]                        print @spec:REQ-001#<hash>
+  ls      [--root specs]                                list all blocks
+  command [claude|cursor|copilot|windsurf|generic|all]  emit the ship orchestration playbook
+  flow start "<requirement>"                            begin a feature at stage 1 (discover)
+  flow status [FEAT-001]                                show stage / persona / outputs / gate
+  flow next   [FEAT-001]                                print the agent instruction for the stage
+  flow approve [FEAT-001] [--src .]                     run the gate; advance on pass (exit 1 if blocked)
+  flow reject  [FEAT-001] "<reason>"                    keep the stage; print revise guidance
+`;
+
+function main() {
+  const [, , cmd, ...rest] = process.argv;
+  const { flags, positional } = parseFlags(rest);
+
+  try {
+    switch (cmd) {
+      case 'init': {
+        const { created, skipped } = init(positional[0] || '.');
+        for (const f of created) process.stdout.write(`created ${f}\n`);
+        for (const f of skipped) process.stdout.write(`skipped ${f} (exists)\n`);
+        break;
+      }
+
+      case 'adapt': {
+        const target = positional[0] || 'all';
+        const written = adapt(target, flags.root || '.');
+        for (const f of written) process.stdout.write(`wrote ${f}\n`);
+        break;
+      }
+
+      case 'compile': {
+        if (!flags.task) fail('compile requires --task TASK-XXX');
+        const { text, hash, manifest } = compile({
+          root: flags.root || 'specs',
+          taskId: flags.task,
+          persona: flags.persona || null,
+          maxTokens: flags.budget ? Number(flags.budget) : undefined,
+        });
+        process.stdout.write(text);
+        process.stderr.write(
+          `[specloom] hash=${hash} blocks=${manifest.blocks.length} ` +
+            `est_tokens=${manifest.est_tokens}/${manifest.budget} ` +
+            `degraded=${manifest.degraded}` +
+            (manifest.dropped.length ? ` dropped=${manifest.dropped.join(',')}` : '') +
+            '\n',
+        );
+        break;
+      }
+
+      case 'verify': {
+        const { findings, ok } = verify({
+          root: flags.root || 'specs',
+          src: flags.src || '.',
+        });
+        if (ok) {
+          process.stderr.write('[specloom] verify clean\n');
+          process.exit(0);
+        }
+        process.stdout.write(formatFindings(findings) + '\n');
+        process.stderr.write(`[specloom] ${findings.length} finding(s)\n`);
+        process.exit(1);
+        break;
+      }
+
+      case 'hash': {
+        const id = positional[0];
+        if (!id) fail('hash requires a block id, e.g. `specloom hash REQ-001`');
+        const index = loadWorkspace(flags.root || 'specs');
+        const block = index.get(id);
+        if (!block) fail(`no block ${id}`);
+        process.stdout.write(`@spec:${id}#${blockHash(block)}\n`);
+        break;
+      }
+
+      case 'ls': {
+        const index = loadWorkspace(flags.root || 'specs');
+        const rows = [...index.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+        for (const b of rows) {
+          process.stdout.write(`${b.id}\t${b.type}\ttier${b.tier}\t${b.status}\t${b.file}\n`);
+        }
+        break;
+      }
+
+      case 'command': {
+        const target = positional[0] || 'all';
+        const written = emitCommands(target, flags.root || '.');
+        for (const f of written) process.stdout.write(`wrote ${f}\n`);
+        break;
+      }
+
+      case 'flow': {
+        const sub = positional[0];
+        const root = flags.root || '.';
+        switch (sub) {
+          case 'start': {
+            const desc = positional.slice(1).join(' ').trim();
+            const state = startFlow(root, desc);
+            process.stdout.write(
+              `started ${state.feature} (${state.slug}) at stage "${state.stage}"\n` +
+                `seeded specs/${state.slug}/intent.loom\n` +
+                `next: specloom flow next ${state.feature}\n`,
+            );
+            break;
+          }
+          case 'status': {
+            const s = flowStatus(root, positional[1]);
+            if (s.shipped) {
+              process.stdout.write(`${s.feature}: shipped\n`);
+              break;
+            }
+            process.stdout.write(
+              `${s.feature}  stage=${s.stage}\n` +
+                `persona(s): ${s.personas.join(' + ')}\n` +
+                `produce:    ${s.outputs.join(', ')} → ${s.folder}\n` +
+                `gate:       ${s.gate}\n`,
+            );
+            break;
+          }
+          case 'next': {
+            process.stdout.write(flowNext(root, positional[1]) + '\n');
+            break;
+          }
+          case 'approve': {
+            const r = flowApprove(root, positional[1], { src: flags.src || '.' });
+            if (r.blocked) {
+              process.stderr.write(`[specloom] gate blocked: ${r.reason}\n`);
+              process.exit(1);
+            }
+            if (r.shipped) process.stdout.write(`gate passed — ${r.from} approved. Feature is now SHIPPED.\n`);
+            else process.stdout.write(`gate passed — ${r.from} approved. Now at stage "${r.stage}".\n`);
+            break;
+          }
+          case 'reject': {
+            const r = flowReject(root, positional[1], positional.slice(2).join(' '));
+            process.stdout.write(r.message + '\n');
+            break;
+          }
+          default:
+            fail(`flow needs a subcommand: start | status | next | approve | reject`);
+        }
+        break;
+      }
+
+      case undefined:
+      case '--help':
+      case '-h':
+      case 'help':
+        process.stdout.write(USAGE);
+        break;
+
+      default:
+        fail(`unknown command "${cmd}"\n\n${USAGE}`);
+    }
+  } catch (err) {
+    fail(err.message);
+  }
+}
+
+main();

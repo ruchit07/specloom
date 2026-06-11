@@ -1,0 +1,10 @@
+// Public API.
+export { parseLoom, loadWorkspace } from './parser.js';
+export { resolveClosure } from './graph.js';
+export { estimateTokens, applyBudget } from './budget.js';
+export { compile, blockHash } from './compiler.js';
+export { verify, formatFindings } from './verify.js';
+export { adapt, TARGETS } from './adapters.js';
+export { init } from './init.js';
+export { STAGES, startFlow, flowState, flowStatus, flowNext, flowApprove, flowReject, slugify } from './flow.js';
+export { emitCommands, COMMAND_TARGETS } from './command.js';

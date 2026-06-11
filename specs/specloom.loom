@@ -1,0 +1,69 @@
+# SpecLoom's own specification — dogfooded. `specloom verify --root specs --src src` gates CI.
+
+::: id=CONSTITUTION type=invariant tier=0 status=approved
+The smallest change that satisfies the acceptance criteria wins.
+No secrets in code, specs, or logs.
+Spec precedes code: implement only blocks with status=approved.
+Tests ship with the code that satisfies them.
+On any uncertainty, output NEED: <block-id or question> and stop — never guess.
+:::
+
+::: id=GOAL-001 type=goal tier=1 owner=pm status=approved
+Make agent context deterministic and token-cheap so the same task always compiles the same bundle.
+Outcome: two compiles of one task are byte-identical; a real engineer bundle stays under 500 est. tokens.
+:::
+
+::: id=REQ-PARSE type=requirement needs=[GOAL-001] tier=1 owner=pm status=approved
+The parser reads only ::: -fenced typed blocks; everything else is ignored prose.
+Acceptance:
+- A1: a missing id or an unclosed block throws with file:line
+- A2: a duplicate id across the workspace is a hard error
+- A3: block order within a file does not affect parse output
+:::
+
+::: id=REQ-COMPILE type=requirement needs=[REQ-PARSE] tier=1 owner=architect status=approved
+The compiler resolves the dependency closure of one task and renders a deterministic bundle.
+Acceptance:
+- A1: same root + same task + same budget produces byte-identical text
+- A2: the bundle header carries a 12-hex content hash and a JSON manifest
+- A3: a dependency cycle or a missing dependency throws naming the chain
+:::
+
+::: id=REQ-BUDGET type=requirement needs=[REQ-COMPILE] tier=1 owner=architect status=approved
+The budgeter degrades tiered context and refuses to silently truncate.
+Acceptance:
+- A1: tier-3 blocks drop first, then tier-2 bodies summarize, keeping acceptance lines verbatim
+- A2: if tier 0-1 still exceeds budget, compilation throws instead of truncating
+:::
+
+::: id=REQ-VERIFY type=requirement needs=[REQ-COMPILE] tier=1 owner=qa status=approved
+The drift gate detects STALE, ORPHAN, and UNBOUND anchors and exits non-zero on findings.
+Acceptance:
+- A1: an anchor hash that no longer matches the block body reports STALE
+- A2: an anchor to a deleted block reports ORPHAN
+- A3: an approved requirement/task with no anchor reports UNBOUND
+:::
+
+::: id=REQ-ADAPT type=requirement needs=[GOAL-001] tier=1 owner=devops status=approved
+Adapters emit per-tool protocol files that carry only the protocol, never project knowledge.
+Acceptance:
+- A1: adapt all writes CLAUDE.md, AGENTS.md, cursor, copilot, and windsurf files
+- A2: each emitted file is the shared ~250-token protocol
+:::
+
+::: id=REQ-FLOW type=requirement needs=[REQ-VERIFY] tier=1 owner=architect status=approved
+A pipeline state machine owns the current stage and advances only when a stage's mechanical gate passes.
+Acceptance:
+- A1: a new feature starts at the discover stage
+- A2: approve advances to the next stage only when the gate passes, and blocks otherwise
+- A3: the build/verify gates run drift detection; spec stages require approved blocks of the expected types
+- A4: spec-stage gates are scoped to the feature's own specs/<slug>/ folder, so one feature's blocks never satisfy another's gate
+- A5: feature numbering never recycles an id, even after a flow file is deleted
+:::
+
+::: id=REQ-COMMAND type=requirement needs=[REQ-FLOW,REQ-ADAPT] tier=1 owner=devops status=approved
+A command emitter writes the ship orchestration playbook into each tool's native location plus a universal file.
+Acceptance:
+- A1: command all writes a playbook for claude, cursor, copilot, windsurf, and a universal SPECLOOM_SHIP.md
+- A2: the playbook drives the flow loop where the human only reviews and approves
+:::
