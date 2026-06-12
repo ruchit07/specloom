@@ -1,12 +1,16 @@
-// Workspace scaffolder.
+// Workspace scaffolder — the ONE onboarding command.
 //
-// Creates a starter `specs/` workspace. Never overwrites existing files —
+// `init` does everything a project needs: scaffolds `specs/`, appends the
+// protocol to every tool's instructions file (adapt), and installs the
+// specloom-ship command (command). Never overwrites existing files —
 // running init in an established workspace is safe.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STAGES, typePrefix } from './flow.js';
+import { adapt } from './adapters.js';
+import { emitCommands } from './command.js';
 
 const PKG_PERSONAS = fileURLToPath(new URL('../personas', import.meta.url));
 
@@ -39,18 +43,21 @@ function pipelineLoom() {
   );
 }
 
+// Example blocks ship as status=draft on purpose: a fresh workspace must pass
+// `verify` with zero findings (approved-but-unanchored blocks would be UNBOUND).
 const EXAMPLE = `# Example feature — delete this file once you are comfortable with the format.
+# Blocks start as draft; a human approves them at review, and only approved blocks may be implemented.
 
-::: id=GOAL-001 type=goal needs=[] tier=1 owner=pm status=approved
+::: id=GOAL-001 type=goal needs=[] tier=1 owner=pm status=draft
 Let new users self-serve account creation so signup is not a support ticket.
 Outcome: 90% of signups complete without human help.
 :::
 
-::: id=NFR-001 type=nfr needs=[] tier=1 owner=architect status=approved
+::: id=NFR-001 type=nfr needs=[] tier=1 owner=architect status=draft
 Auth endpoints respond within p95 200ms and store no plaintext secrets.
 :::
 
-::: id=REQ-001 type=requirement needs=[GOAL-001,NFR-001] tier=1 owner=pm status=approved
+::: id=REQ-001 type=requirement needs=[GOAL-001,NFR-001] tier=1 owner=pm status=draft
 Email+password signup with a verification link.
 Acceptance:
 - A1: a valid email + 8+ char password creates an unverified account
@@ -58,7 +65,7 @@ Acceptance:
 - A3: signing up with an already-registered email returns a clear, non-enumerating error
 :::
 
-::: id=TASK-001 type=task needs=[REQ-001] tier=1 owner=engineer status=approved
+::: id=TASK-001 type=task needs=[REQ-001] tier=1 owner=engineer status=draft
 Implement the signup endpoint and verification-link flow satisfying REQ-001 A1-A3.
 :::
 `;
@@ -76,6 +83,7 @@ function writeIfAbsent(root, relPath, content, created, skipped) {
   created.push(relPath);
 }
 
+// @spec:REQ-INIT#a03d16f8
 export function init(root = '.') {
   const created = [];
   const skipped = [];
@@ -91,5 +99,10 @@ export function init(root = '.') {
     writeIfAbsent(root, path.join('specs/personas', name), content, created, skipped);
   }
 
-  return { created, skipped };
+  // One command onboards everything: protocol files (append-safe) + the
+  // specloom-ship command for every tool.
+  const adapted = adapt('all', root);
+  const commands = emitCommands('all', root);
+
+  return { created, skipped, adapted, commands };
 }

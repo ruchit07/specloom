@@ -45,10 +45,20 @@ Acceptance:
 :::
 
 ::: id=REQ-ADAPT type=requirement needs=[GOAL-001] tier=1 owner=devops status=approved
-Adapters emit per-tool protocol files that carry only the protocol, never project knowledge.
+Adapters emit per-tool protocol files that carry only the protocol, never project knowledge — and never destroy a user's existing files.
 Acceptance:
 - A1: adapt all writes CLAUDE.md, AGENTS.md, cursor, copilot, and windsurf files
-- A2: each emitted file is the shared ~250-token protocol
+- A2: each emitted file carries the shared ~250-token protocol between specloom begin/end markers
+- A3: a pre-existing file is never overwritten — the marked protocol section is appended at the end, prior content preserved byte-for-byte
+- A4: re-running adapt replaces only the marked section in place; it never duplicates it
+:::
+
+::: id=REQ-INIT type=requirement needs=[REQ-ADAPT,REQ-COMMAND] tier=1 owner=pm status=approved
+One command onboards a project: init scaffolds the workspace and installs everything the agent needs.
+Acceptance:
+- A1: init alone emits the specs/ workspace, all protocol files, and the ship command for every tool
+- A2: a freshly initialized workspace passes verify with zero findings
+- A3: init never overwrites an existing scaffold file; re-running init is safe
 :::
 
 ::: id=REQ-FLOW type=requirement needs=[REQ-VERIFY] tier=1 owner=architect status=approved

@@ -71,9 +71,16 @@ function main() {
   try {
     switch (cmd) {
       case 'init': {
-        const { created, skipped } = init(positional[0] || '.');
+        const { created, skipped, adapted, commands } = init(positional[0] || '.');
         for (const f of created) process.stdout.write(`created ${f}\n`);
         for (const f of skipped) process.stdout.write(`skipped ${f} (exists)\n`);
+        for (const f of adapted) process.stdout.write(`protocol ${f} (appended between specloom markers; your content untouched)\n`);
+        for (const f of commands) process.stdout.write(`command ${f}\n`);
+        process.stdout.write(
+          `\nready. Hand your agent a requirement:\n` +
+            `  /specloom-ship <requirement or path/to/requirements.md>\n` +
+            `  (no command support in your tool? tell it: "follow SPECLOOM_SHIP.md: <requirement>")\n`,
+        );
         break;
       }
 

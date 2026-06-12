@@ -8,8 +8,7 @@ in-chat approval.
 
 ## 0 · Setup (only if specs/ does not exist yet)
 ```bash
-npx @ruchit07/specloom init && npx @ruchit07/specloom adapt all && npx @ruchit07/specloom command all
-rm specs/example-feature.loom   # the sample's approved-but-unanchored blocks would block the build gate
+npx @ruchit07/specloom init   # one command: specs/ + protocol files + this command, append-safe
 ```
 
 ## 1 · Start

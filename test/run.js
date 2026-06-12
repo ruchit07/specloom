@@ -61,16 +61,21 @@ test('compile refuses to silently truncate tier 0-1 under a tiny budget', () => 
   assert.strictEqual(r.status, 2, 'CLI must exit 2 on refuse-to-truncate');
 });
 
-// 3. fresh workspace ⇒ verify reports UNBOUND and exits 1.
-test('fresh workspace verify is UNBOUND and exits 1', () => {
+// 3. fresh init verifies clean (REQ-INIT A2); an approved-unanchored block is UNBOUND, exit 1 (REQ-VERIFY A3).
+test('fresh init verifies clean; approved-unanchored blocks are UNBOUND and exit 1', () => {
   const root = tmpdir();
   init(root);
   const specs = path.join(root, 'specs');
   const emptySrc = path.join(root, 'src');
   fs.mkdirSync(emptySrc, { recursive: true });
+  // A2 (REQ-INIT): no findings out of the box — the example ships as draft.
+  assert.strictEqual(verify({ root: specs, src: emptySrc }).ok, true, 'fresh init must verify clean');
+  // A3 (REQ-VERIFY): an approved requirement without an anchor is UNBOUND.
+  fs.writeFileSync(path.join(specs, 'real.loom'),
+    `::: id=REQ-777 type=requirement tier=1 status=approved\nReal requirement.\nAcceptance:\n- A1: works\n:::\n`);
   const { findings, ok } = verify({ root: specs, src: emptySrc });
   assert.strictEqual(ok, false);
-  assert.ok(findings.some((f) => f.kind === 'UNBOUND' && f.id === 'REQ-001'));
+  assert.ok(findings.some((f) => f.kind === 'UNBOUND' && f.id === 'REQ-777'));
   const r = runCli(['verify', '--root', specs, '--src', emptySrc], root);
   assert.strictEqual(r.status, 1, 'verify must exit 1 on findings');
 });
@@ -338,6 +343,50 @@ test('ship playbook drives autopilot with exactly three human checkpoints', () =
     // A3: approval/advance only right after explicit in-chat approval
     assert.ok(text.includes('except immediately after an explicit'), `${rel}: missing approval rule`);
   }
+});
+
+// 16. adapt never destroys a user's file: append between markers, replace in place. (REQ-ADAPT A2-A4)
+test('adapt appends to existing agent files and re-runs without duplicating', () => {
+  const root = tmpdir();
+  const userContent = '# My project\n\nAlways use tabs. Deploy on Fridays only.\n';
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), userContent);
+  adapt('all', root);
+  const after = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  // A3: prior content preserved byte-for-byte, protocol appended at the end
+  assert.ok(after.startsWith(userContent), 'user content must be preserved byte-for-byte');
+  assert.ok(after.indexOf('<!-- specloom:begin -->') > userContent.length - 1, 'protocol appended after user content');
+  // A2: the marked section carries the protocol
+  assert.ok(after.includes('<!-- specloom:end -->') && after.includes('SpecLoom is active'), 'marked protocol section');
+  // A4: re-running replaces the section in place — no duplication
+  adapt('all', root);
+  const again = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.strictEqual((again.match(/<!-- specloom:begin -->/g) || []).length, 1, 'exactly one marked section');
+  assert.ok(again.startsWith(userContent), 'user content still intact after re-run');
+});
+
+// 17. init is the one onboarding command. (REQ-INIT A1, A3)
+test('init alone installs workspace, protocol files, and the ship command', () => {
+  const root = tmpdir();
+  init(root);
+  // A1: everything the agent needs exists after a single command
+  for (const rel of [
+    'specs/constitution.loom',
+    'CLAUDE.md',
+    'AGENTS.md',
+    '.github/copilot-instructions.md',
+    '.claude/commands/specloom-ship.md',
+    '.github/prompts/specloom-ship.prompt.md',
+    'SPECLOOM_SHIP.md',
+  ]) {
+    assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
+  }
+  // A3: re-running init never overwrites scaffold files the user has edited
+  const constitution = path.join(root, 'specs', 'constitution.loom');
+  const edited = fs.readFileSync(constitution, 'utf8') + '\n# my note\n';
+  fs.writeFileSync(constitution, edited);
+  const second = init(root);
+  assert.strictEqual(fs.readFileSync(constitution, 'utf8'), edited, 'edited scaffold file must survive re-init');
+  assert.ok(second.skipped.includes('specs/constitution.loom'), 'must report the skip');
 });
 
 // runner

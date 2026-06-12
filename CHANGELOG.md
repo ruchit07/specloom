@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 — 2026-06-12
+
+One-command onboarding, and `adapt` can no longer destroy your files.
+
+- **FIX (data loss): `adapt` never overwrites existing files.** `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` etc. now get the protocol **appended at the end** between `<!-- specloom:begin/end -->` markers; your content is preserved byte-for-byte and re-runs replace only the marked section (idempotent). Versions ≤ 0.4 replaced these files wholesale — if you were bitten, `git checkout` the file and re-run `init`.
+- **`init` is now THE one setup command**: scaffolds `specs/`, appends the protocol to every tool's instructions file, and installs the `specloom-ship` command for Claude Code, Cursor, Copilot, Windsurf + universal `SPECLOOM_SHIP.md` — previously three commands users never discovered.
+- **Fresh workspaces verify clean**: the example feature ships as `status=draft`, so `init` no longer plants UNBOUND findings (and the playbook's `rm example-feature` step is gone).
+- **Protocol files are agent-first**: they now tell the agent up front — "user hands you a requirement → drive it with the ship playbook" — so the workflow is discovered even in tools without slash-command support.
+- README rewritten as a three-step user guide (init → hand over requirement → answer three checkpoints) with per-tool invocation and troubleshooting.
+- 2 new e2e tests (17 total); specs `REQ-ADAPT` (append/idempotency acceptance) and `REQ-INIT` anchored and gating CI.
+
 ## 0.4.0 — 2026-06-11
 
 Autopilot: hand over a requirement, answer three in-chat checkpoints, get a shipped feature with the full paper trail.
