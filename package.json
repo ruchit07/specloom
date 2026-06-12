@@ -1,6 +1,6 @@
 {
   "name": "@ruchit07/specloom",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A spec-driven development framework for agent-driven SDLC — a deterministic context compiler that ships per-task token bundles, hash-anchored drift detection, and engine-enforced stage gates",
   "type": "module",
   "bin": {

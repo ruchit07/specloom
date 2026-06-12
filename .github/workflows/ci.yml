@@ -21,6 +21,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       # Dogfood: SpecLoom's own specs are anchored, so this is a hard gate.
+      - run: node bin/specloom.js lint --root specs
       - run: node bin/specloom.js verify --root specs --src src
 
   publish:

@@ -4,7 +4,9 @@
 
 import { loadWorkspace } from '../src/parser.js';
 import { compile, blockHash } from '../src/compiler.js';
-import { verify, formatFindings } from '../src/verify.js';
+import { verify, formatFindings, formatGithub } from '../src/verify.js';
+import { lint, formatLint } from '../src/lint.js';
+import { listFlows } from '../src/flow.js';
 import { adapt } from '../src/adapters.js';
 import { init } from '../src/init.js';
 import { startFlow, flowStatus, flowNext, flowApprove, flowReject } from '../src/flow.js';
@@ -52,12 +54,14 @@ const USAGE = `specloom <command>
   adapt [claude|cursor|copilot|agents|windsurf|all]     emit protocol files
   compile --task TASK-001 [--persona engineer]
           [--budget 8000] [--root specs]                bundle -> stdout; stats -> stderr
-  verify  [--root specs] [--src .]                      drift gate; exit 1 on findings
+  verify  [--root specs] [--src .] [--format github]    drift gate; exit 1 on findings
+  lint    [--root specs] [--format github]              spec-quality gate; exit 1 on findings
   hash    REQ-001 [--root specs]                        print @spec:REQ-001#<hash>
   ls      [--root specs]                                list all blocks
   command [claude|cursor|copilot|windsurf|generic|all]  emit the ship orchestration playbook
   export  [FEAT-001] [--out docs] [--root .]            render a feature's blocks to markdown docs
   flow start "<requirement>" | --from req.md            begin a feature at stage 1 (discover)
+  flow list                                             every feature and its stage
   flow status [FEAT-001]                                show stage / persona / outputs / gate
   flow next   [FEAT-001]                                print the agent instruction for the stage
   flow approve [FEAT-001] [--src .]                     run the gate; advance on pass (exit 1 if blocked)
@@ -119,8 +123,20 @@ function main() {
           process.stderr.write('[specloom] verify clean\n');
           process.exit(0);
         }
-        process.stdout.write(formatFindings(findings) + '\n');
+        process.stdout.write((flags.format === 'github' ? formatGithub(findings) : formatFindings(findings)) + '\n');
         process.stderr.write(`[specloom] ${findings.length} finding(s)\n`);
+        process.exit(1);
+        break;
+      }
+
+      case 'lint': {
+        const { findings, ok } = lint({ root: flags.root || 'specs' });
+        if (ok) {
+          process.stderr.write('[specloom] lint clean\n');
+          process.exit(0);
+        }
+        process.stdout.write((flags.format === 'github' ? formatGithub(findings) : formatLint(findings)) + '\n');
+        process.stderr.write(`[specloom] ${findings.length} lint finding(s)\n`);
         process.exit(1);
         break;
       }
@@ -165,6 +181,18 @@ function main() {
         const sub = positional[0];
         const root = flags.root || '.';
         switch (sub) {
+          case 'list': {
+            const flows = listFlows(root);
+            if (flows.length === 0) {
+              process.stdout.write('no flows yet — run `specloom flow start "<requirement>"`\n');
+              break;
+            }
+            for (const s of flows) {
+              const stage = s.stage === 'shipped' ? 'SHIPPED' : s.stage;
+              process.stdout.write(`${s.feature}\t${stage}\t${s.slug}\n`);
+            }
+            break;
+          }
           case 'start': {
             const desc = positional.slice(1).join(' ').trim();
             if (flags.from === true) fail('--from needs a file path');
@@ -210,7 +238,7 @@ function main() {
             break;
           }
           default:
-            fail(`flow needs a subcommand: start | status | next | approve | reject`);
+            fail(`flow needs a subcommand: list | start | status | next | approve | reject`);
         }
         break;
       }

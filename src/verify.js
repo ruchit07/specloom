@@ -90,3 +90,17 @@ export function formatFindings(findings) {
     .map((f) => `${f.kind}\t${f.id}\t${f.file}:${f.line}\t${f.hash || '-'}`)
     .join('\n');
 }
+
+// GitHub workflow annotations: one ::error per finding, so drift and lint
+// findings surface inline on the PR's changed files. Works for verify
+// findings ({kind}) and lint findings ({rule, msg}) alike.
+// @spec:REQ-CIGATE#e2479afe
+export function formatGithub(findings) {
+  return findings
+    .map((f) => {
+      const label = f.kind || f.rule;
+      const detail = f.msg || (f.hash ? `anchor ${f.hash}` : '');
+      return `::error file=${f.file},line=${f.line},title=SpecLoom ${label}::${label} ${f.id}${detail ? ` — ${detail}` : ''}`;
+    })
+    .join('\n');
+}

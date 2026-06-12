@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — 2026-06-12
+
+Team-grade gates: spec-quality lint, GitHub-native CI, and the pipeline standup view.
+
+- **`specloom lint`** — deterministic spec-quality gate (exit 1 on findings): requirements without acceptance lines (`NO-ACCEPTANCE`), duplicated/non-sequential A# (`BAD-NUMBERING`), approved blocks depending on unapproved ones (`PREMATURE`), `needs` edges to missing ids (`DANGLING`). Spec-stage `flow approve` gates now also block on lint findings scoped to the feature's own folder — existence *and* well-formedness are both mechanical now.
+- **GitHub-native CI**: `verify --format github` and `lint --format github` emit `::error file=…,line=…` workflow annotations, so findings appear inline on PR files. A reusable **`action.yml`** runs both gates: `- uses: ruchit07/specloom@main` is the entire team onboarding.
+- **`flow list`** — one line per feature (id, stage, slug), shipped features marked: the standup view across concurrent features.
+- README gains "Gate your CI in one line" and "Adopting at your scale" (solo / team / enterprise).
+- 4 new e2e tests (21 total); specs `REQ-LINT`, `REQ-CIGATE`, `REQ-FLOWLIST` anchored; SpecLoom's own CI now runs its own lint (dogfood).
+
 ## 0.5.0 — 2026-06-12
 
 One-command onboarding, and `adapt` can no longer destroy your files.

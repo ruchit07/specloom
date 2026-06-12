@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadWorkspace } from './parser.js';
 import { verify } from './verify.js';
+import { lint } from './lint.js';
 
 // Single source of truth for the pipeline. init.js renders pipeline.loom from this.
 export const STAGES = [
@@ -63,6 +64,8 @@ function statePath(root, slug) {
   return path.join(flowDir(root), `${slug}.json`);
 }
 
+// Every feature's state, sorted by slug — the team's pipeline-at-a-glance.
+// @spec:REQ-FLOWLIST#ee3d7877
 export function listFlows(root) {
   const dir = flowDir(root);
   if (!fs.existsSync(dir)) return [];
@@ -227,6 +230,15 @@ export function flowApprove(root, feature, { src = '.' } = {}) {
     const missing = def.outputs.filter((t) => !approvedTypes.has(t));
     if (missing.length) {
       blockedReason = `${def.gate}: no approved block(s) of type ${missing.join(', ')} in specs/${state.slug}/`;
+    } else {
+      // Existence is not enough: the feature's own blocks must also be
+      // well-formed. Lint findings outside this feature never block it.
+      // @spec:REQ-LINT#7ef1788f
+      const lintHits = lint({ root: specsDir }).findings
+        .filter((f) => path.resolve(f.file).startsWith(featPrefix));
+      if (lintHits.length) {
+        blockedReason = `${def.gate}: ${lintHits.length} lint finding(s) — ${lintHits.map((f) => `${f.rule} ${f.id}`).join(', ')}`;
+      }
     }
   }
 

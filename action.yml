@@ -1,0 +1,37 @@
+# SpecLoom gate as a reusable GitHub Action.
+# One line in any workflow:
+#
+#   - uses: ruchit07/specloom@main
+#
+# Fails the check when specs are malformed (lint) or code and specs have
+# drifted (verify), with findings annotated inline on the PR.
+name: 'SpecLoom Gate'
+description: 'Spec-quality lint + spec/code drift detection. Fails CI when specs are malformed or code no longer matches its spec.'
+branding:
+  icon: 'check-circle'
+  color: 'purple'
+
+inputs:
+  root:
+    description: 'Spec workspace root (the folder holding *.loom files)'
+    required: false
+    default: 'specs'
+  src:
+    description: 'Source tree to scan for @spec anchors'
+    required: false
+    default: '.'
+  version:
+    description: 'specloom version to run'
+    required: false
+    default: 'latest'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Spec-quality lint
+      shell: bash
+      run: npx -y @ruchit07/specloom@${{ inputs.version }} lint --root '${{ inputs.root }}' --format github
+
+    - name: Spec/code drift gate
+      shell: bash
+      run: npx -y @ruchit07/specloom@${{ inputs.version }} verify --root '${{ inputs.root }}' --src '${{ inputs.src }}' --format github

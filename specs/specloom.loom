@@ -94,6 +94,32 @@ Acceptance:
 - A3: a section with no blocks writes no file, and every written file names its source-of-truth folder
 :::
 
+::: id=REQ-LINT type=requirement needs=[REQ-PARSE] tier=1 owner=qa status=approved
+A deterministic spec-quality lint catches mechanically detectable authoring mistakes before they reach a gate.
+Acceptance:
+- A1: a requirement block with no acceptance lines is a finding
+- A2: acceptance lines that are duplicated or not numbered sequentially from A1 are findings
+- A3: an approved block that needs a block which is not approved is a finding
+- A4: a needs edge to a block id that does not exist is a finding
+- A5: the CLI exits 1 on findings and 0 when clean
+- A6: spec-stage flow gates also block on lint findings scoped to the feature folder
+:::
+
+::: id=REQ-FLOWLIST type=requirement needs=[REQ-FLOW] tier=1 owner=pm status=approved
+flow list shows every feature and its stage so a team sees pipeline state at a glance.
+Acceptance:
+- A1: flow list prints one line per feature with id, stage, and slug
+- A2: shipped features are included and marked shipped
+:::
+
+::: id=REQ-CIGATE type=requirement needs=[REQ-VERIFY,REQ-LINT] tier=1 owner=devops status=approved
+The gates run natively in CI: GitHub-annotated output and a reusable action.
+Acceptance:
+- A1: verify --format github emits one ::error annotation per finding with file and line
+- A2: lint --format github does the same
+- A3: an action.yml at the repo root runs lint and verify via npx so any workflow can use it with one line
+:::
+
 ::: id=REQ-AUTOPILOT type=requirement needs=[REQ-COMMAND,REQ-FLOWFROM,REQ-EXPORT] tier=1 owner=pm status=approved
 The ship playbook runs the whole pipeline agent-driven from one handover; the human only answers in-chat checkpoints.
 Acceptance:

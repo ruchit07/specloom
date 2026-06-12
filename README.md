@@ -80,6 +80,39 @@ The agent **cannot** skip your review: stage gates are enforced by the engine, n
 
 ---
 
+## Gate your CI in one line
+
+```yaml
+# .github/workflows/specs.yml
+name: specs
+on: [pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruchit07/specloom@main   # spec lint + drift gate, findings annotated inline on the PR
+```
+
+Two checks run on every PR, and findings appear as inline `::error` annotations on the changed files:
+
+- **`specloom lint`** — malformed specs never reach a reviewer: requirements without acceptance lines, broken A# numbering, approved blocks depending on drafts, `needs` edges to nowhere.
+- **`specloom verify`** — drift never lands: spec changed after the code (**STALE**), anchor to a deleted block (**ORPHAN**), approved requirement nobody implemented (**UNBOUND**).
+
+This pair is the smallest possible team adoption: nobody has to change how they work, and "is the spec still true?" gets answered on every PR.
+
+---
+
+## Adopting at your scale
+
+**Solo developer** — use the whole loop: `init`, hand requirements to `/specloom-ship`, review three checkpoints. You get a second brain that never forgets the spec, plus the paper trail (`docs/<feature>/`) that makes your POC look like a team built it.
+
+**Team / mid-size company** — start with the CI gate above on one repo; zero workflow change, immediate value. Then let individual devs use `/specloom-ship` for their features — `specloom flow list` shows every feature and its stage for standup, gates are feature-scoped so concurrent work never collides, and `owner=` on blocks records who signs what.
+
+**Enterprise / AI-native workflow** — the audit story is built in: every bundle is content-hashed (any agent output is traceable to the exact context that produced it), every gate approval is recorded in an append-only ledger per feature, decisions are first-class `DEC-*` blocks exported as ADRs, and `verify` makes spec/code conformance a continuously enforced control rather than a quarterly review. Map the seven stages onto your sprint ritual: spec review = refinement, checkpoints = the definition of done.
+
+---
+
 ## Troubleshooting
 
 - **`/specloom-ship` doesn't appear in Claude Code** — commands are read at session start; restart the session (or run `claude` fresh) after `init`.
@@ -117,7 +150,9 @@ All commands (you'll rarely need them yourself):
 | `specloom init` | **the one setup command** — workspace + protocol files (append-safe) + ship command |
 | `specloom flow start "<req>"` \| `--from req.md` | start a feature; `flow status/next/approve/reject` drive the stages |
 | `specloom compile --task TASK-001 [--persona engineer] [--budget 8000]` | deterministic bundle → stdout |
-| `specloom verify` | drift gate; exit 1 on findings — put it in CI |
+| `specloom verify [--format github]` | drift gate; exit 1 on findings — put it in CI |
+| `specloom lint [--format github]` | spec-quality gate: missing acceptance lines, bad numbering, premature/dangling needs |
+| `specloom flow list` | every feature and its stage — the standup view |
 | `specloom export [FEAT-001]` | render a feature's blocks → `docs/` (spec, ADRs, traceability, release) |
 | `specloom hash REQ-001` · `specloom ls` | print an anchor · list all blocks |
 | `specloom adapt [target\|all]` · `specloom command [target\|all]` | re-emit protocol files / ship command individually |

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   compile, blockHash, verify, adapt, init, loadWorkspace, estimateTokens,
-  startFlow, flowStatus, flowApprove, emitCommands, exportFeature,
+  startFlow, flowStatus, flowApprove, emitCommands, exportFeature, lint,
 } from '../src/index.js';
 
 const BIN = fileURLToPath(new URL('../bin/specloom.js', import.meta.url));
@@ -387,6 +387,95 @@ test('init alone installs workspace, protocol files, and the ship command', () =
   const second = init(root);
   assert.strictEqual(fs.readFileSync(constitution, 'utf8'), edited, 'edited scaffold file must survive re-init');
   assert.ok(second.skipped.includes('specs/constitution.loom'), 'must report the skip');
+});
+
+// 18. lint catches mechanically detectable authoring mistakes. (REQ-LINT A1-A5)
+test('lint flags missing acceptance, bad numbering, premature needs, dangling edges', () => {
+  const root = tmpdir();
+  const specs = path.join(root, 'specs');
+  fs.mkdirSync(specs, { recursive: true });
+  fs.writeFileSync(path.join(specs, 'bad.loom'),
+    `::: id=REQ-800 type=requirement tier=1 status=draft\nNo acceptance lines here.\n:::\n` +
+    `::: id=REQ-801 type=requirement tier=1 status=draft\nBad numbering.\nAcceptance:\n- A1: first\n- A3: skipped two\n:::\n` +
+    `::: id=REQ-802 type=requirement needs=[REQ-800] tier=1 status=approved\nApproved but leans on a draft.\nAcceptance:\n- A1: ok\n:::\n` +
+    `::: id=TASK-800 type=task needs=[REQ-999] tier=1 status=draft\nPoints at nothing.\n:::\n`);
+  const { findings, ok } = lint({ root: specs });
+  assert.strictEqual(ok, false);
+  const rules = findings.map((f) => `${f.rule}:${f.id}`);
+  assert.ok(rules.includes('NO-ACCEPTANCE:REQ-800'), 'A1: missing acceptance'); // A1
+  assert.ok(rules.includes('BAD-NUMBERING:REQ-801'), 'A2: non-sequential A#'); // A2
+  assert.ok(rules.includes('PREMATURE:REQ-802'), 'A3: approved needs draft'); // A3
+  assert.ok(rules.includes('DANGLING:TASK-800'), 'A4: needs a missing id'); // A4
+  // A5: exit codes — 1 dirty, 0 clean
+  assert.strictEqual(runCli(['lint', '--root', specs], root).status, 1);
+  const cleanRoot = tmpdir();
+  init(cleanRoot);
+  assert.strictEqual(runCli(['lint', '--root', path.join(cleanRoot, 'specs')], cleanRoot).status, 0);
+});
+
+// 19. spec-stage gates block on lint findings in the feature's own folder. (REQ-LINT A6)
+test('flow gate blocks an approved requirement that fails lint', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specs', 'example-feature.loom'));
+  const state = startFlow(root, 'lint gated feature');
+  writeBlocks(root, state.slug, 'discover.loom',
+    `::: id=GOAL-810 type=goal tier=1 status=approved\nGoal.\n:::\n` +
+    `::: id=MET-810 type=met tier=1 status=approved\nMetric.\n:::\n`);
+  assert.strictEqual(flowApprove(root).stage, 'specify');
+  // Approved REQ + UX exist — but the REQ has no acceptance lines.
+  writeBlocks(root, state.slug, 'specify.loom',
+    `::: id=REQ-810 type=requirement needs=[GOAL-810] tier=1 status=approved\nNo acceptance lines.\n:::\n` +
+    `::: id=UX-810 type=ux tier=1 status=approved\nFlow sketch.\n:::\n`);
+  const blocked = flowApprove(root);
+  assert.strictEqual(blocked.blocked, true, 'gate must block on lint findings');
+  assert.ok(/NO-ACCEPTANCE REQ-810/.test(blocked.reason), 'reason names the lint finding');
+  // Fix the requirement → the gate passes.
+  writeBlocks(root, state.slug, 'specify.loom',
+    `::: id=REQ-810 type=requirement needs=[GOAL-810] tier=1 status=approved\nFixed.\nAcceptance:\n- A1: works\n:::\n` +
+    `::: id=UX-810 type=ux tier=1 status=approved\nFlow sketch.\n:::\n`);
+  assert.strictEqual(flowApprove(root).stage, 'design');
+});
+
+// 20. the gates speak GitHub: ::error annotations and a reusable action. (REQ-CIGATE A1-A3)
+test('verify and lint emit GitHub annotations; action.yml wires both', () => {
+  const root = tmpdir();
+  const specs = path.join(root, 'specs');
+  fs.mkdirSync(specs, { recursive: true });
+  fs.writeFileSync(path.join(specs, 'f.loom'),
+    `::: id=REQ-820 type=requirement tier=1 status=approved\nUnanchored and unacceptable.\n:::\n`);
+  const emptySrc = path.join(root, 'src');
+  fs.mkdirSync(emptySrc, { recursive: true });
+  // A1: verify --format github
+  const v = runCli(['verify', '--root', specs, '--src', emptySrc, '--format', 'github'], root);
+  assert.strictEqual(v.status, 1);
+  assert.ok(/^::error file=.+,line=\d+,title=SpecLoom UNBOUND::/m.test(v.stdout), 'verify must emit ::error annotations');
+  // A2: lint --format github
+  const l = runCli(['lint', '--root', specs, '--format', 'github'], root);
+  assert.strictEqual(l.status, 1);
+  assert.ok(/^::error file=.+,line=\d+,title=SpecLoom NO-ACCEPTANCE::/m.test(l.stdout), 'lint must emit ::error annotations');
+  // A3: the reusable action runs both gates via npx
+  const action = fs.readFileSync(fileURLToPath(new URL('../action.yml', import.meta.url)), 'utf8');
+  assert.ok(action.includes('npx -y @ruchit07/specloom'), 'action must run via npx');
+  assert.ok(action.includes('lint') && action.includes('verify') && action.includes('--format github'), 'action must run lint and verify with annotations');
+});
+
+// 21. flow list shows every feature with its stage; shipped is marked. (REQ-FLOWLIST A1-A2)
+test('flow list prints one line per feature and marks shipped', () => {
+  const root = tmpdir();
+  startFlow(root, 'first feature');
+  startFlow(root, 'second feature');
+  // Ship the first one artificially: write its state as shipped.
+  const dir = path.join(root, '.specloom', 'flow');
+  const f1 = JSON.parse(fs.readFileSync(path.join(dir, 'feat-001-first-feature.json'), 'utf8'));
+  f1.stage = 'shipped';
+  fs.writeFileSync(path.join(dir, 'feat-001-first-feature.json'), JSON.stringify(f1));
+  const r = runCli(['flow', 'list'], root);
+  assert.strictEqual(r.status, 0);
+  const lines = r.stdout.trim().split('\n');
+  assert.strictEqual(lines.length, 2, 'one line per feature'); // A1
+  assert.ok(lines[0].includes('FEAT-001') && lines[0].includes('SHIPPED'), 'shipped marked'); // A2
+  assert.ok(lines[1].includes('FEAT-002') && lines[1].includes('discover'), 'active stage shown'); // A1
 });
 
 // runner
