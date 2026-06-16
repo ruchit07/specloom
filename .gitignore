@@ -2,5 +2,10 @@ node_modules/
 *.log
 .DS_Store
 
-# SpecLoom per-feature flow state (machine state; commit if your team prefers)
+# SpecLoom machine state. specs/ and docs/ under specloom/ are source of truth —
+# commit those. flow/ is per-feature pipeline state; commit it too if your team
+# wants a shared board.
+specloom/flow/
+
+# Legacy split layout (pre-consolidation); harmless to keep ignored.
 .specloom/

@@ -18,9 +18,9 @@ state and every gate; the human only answers three in-chat checkpoints.
 Never ask the human to run a command. Never advance past a checkpoint without their explicit
 in-chat approval.
 
-## 0 · Setup (only if specs/ does not exist yet)
+## 0 · Setup (only if specloom/ does not exist yet)
 \`\`\`bash
-npx @ruchit07/specloom init   # one command: specs/ + protocol files + this command, append-safe
+npx @ruchit07/specloom init   # one command: specloom/ + protocol files + this command, append-safe
 \`\`\`
 
 ## 1 · Start
@@ -31,7 +31,7 @@ specloom flow start --from requirements.md
 Note the FEAT id it prints and pass it to every later command — features can run concurrently.
 
 ## 2 · Draft the whole spec (no human involvement yet)
-Draft blocks for all four spec stages into \`specs/<slug>/\`, every block \`status=draft\`
+Draft blocks for all four spec stages into \`specloom/specs/<slug>/\`, every block \`status=draft\`
 (\`specloom flow status\` / \`flow next\` describe the current stage if unsure):
 - discover — GOAL-*, MET-*                                   (analyst + pm)
 - specify  — REQ-* with acceptance lines A1, A2, ... · UX-*  (pm + ux)
@@ -63,13 +63,13 @@ twice — build, then verify.
 ## 4 · Ship prep (no human involvement yet)
 Draft OPS-* (deploy/rollback), DOC-* (what changed, for users), REL-* (go/no-go evidence), then:
 \`\`\`bash
-specloom export <FEAT>   # docs/<slug>/: spec.md, architecture.md, decisions/, verification.md, release.md
+specloom export <FEAT>   # specloom/docs/<slug>/: spec.md, architecture.md, decisions/, verification.md, release.md
 \`\`\`
 
 ## ✋ CHECKPOINT 3 — RELEASE GO/NO-GO
 Present in chat: the release summary and the exported doc paths. On approval: approve the ship
 blocks, run \`specloom flow approve\` once more — the feature is SHIPPED. Close with the artifact
-inventory: code, tests, \`specs/<slug>/\`, \`docs/<slug>/\`.
+inventory: code, tests, \`specloom/specs/<slug>/\`, \`specloom/docs/<slug>/\`.
 
 ## Hard rules
 - The human's ONLY job is the three checkpoints (plus answering NEED questions). Everything

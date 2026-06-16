@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   compile, blockHash, verify, adapt, init, loadWorkspace, estimateTokens,
   startFlow, flowStatus, flowApprove, emitCommands, exportFeature, lint,
+  paths, migrate,
 } from '../src/index.js';
 
 const BIN = fileURLToPath(new URL('../bin/specloom.js', import.meta.url));
@@ -35,7 +36,7 @@ function runCli(args, cwd) {
 test('compile is byte-identical and includes constitution/persona/req', () => {
   const root = tmpdir();
   init(root);
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   const args = { root: specs, taskId: 'TASK-001', persona: 'engineer' };
   const a = compile(args);
   const b = compile(args);
@@ -52,7 +53,7 @@ test('compile is byte-identical and includes constitution/persona/req', () => {
 test('compile refuses to silently truncate tier 0-1 under a tiny budget', () => {
   const root = tmpdir();
   init(root);
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   assert.throws(
     () => compile({ root: specs, taskId: 'TASK-001', persona: 'engineer', maxTokens: 50 }),
     /refuses to silently truncate/,
@@ -65,7 +66,7 @@ test('compile refuses to silently truncate tier 0-1 under a tiny budget', () => 
 test('fresh init verifies clean; approved-unanchored blocks are UNBOUND and exit 1', () => {
   const root = tmpdir();
   init(root);
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   const emptySrc = path.join(root, 'src');
   fs.mkdirSync(emptySrc, { recursive: true });
   // A2 (REQ-INIT): no findings out of the box — the example ships as draft.
@@ -84,7 +85,7 @@ test('fresh init verifies clean; approved-unanchored blocks are UNBOUND and exit
 test('anchors bind blocks; editing the spec yields STALE', () => {
   const root = tmpdir();
   init(root);
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   const index = loadWorkspace(specs);
   const reqHash = blockHash(index.get('REQ-001'));
   const taskHash = blockHash(index.get('TASK-001'));
@@ -127,7 +128,7 @@ test('adapt all writes five protocol files', () => {
 // 6. a dependency cycle fails compilation, naming the chain.
 test('a cycle fails compilation naming the chain', () => {
   const root = tmpdir();
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   fs.mkdirSync(specs, { recursive: true });
   fs.writeFileSync(
     path.join(specs, 'cycle.loom'),
@@ -141,7 +142,7 @@ test('a cycle fails compilation naming the chain', () => {
 test('ten persona contracts are under 1000 tokens combined', () => {
   const root = tmpdir();
   init(root);
-  const index = loadWorkspace(path.join(root, 'specs', 'personas'));
+  const index = loadWorkspace(path.join(root, 'specloom', 'specs', 'personas'));
   let est = 0;
   let count = 0;
   for (const b of index.values()) {
@@ -155,7 +156,7 @@ test('ten persona contracts are under 1000 tokens combined', () => {
 
 // helper: write a .loom file into a feature's specs/<slug>/ folder.
 function writeBlocks(root, slug, name, blocks) {
-  const dir = path.join(root, 'specs', slug);
+  const dir = path.join(root, 'specloom', 'specs', slug);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), blocks, 'utf8');
 }
@@ -164,7 +165,7 @@ function writeBlocks(root, slug, name, blocks) {
 test('flow advances through all seven gates and blocks when artifacts are missing', () => {
   const root = tmpdir();
   init(root);
-  fs.rmSync(path.join(root, 'specs', 'example-feature.loom')); // real workflow removes the sample
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom')); // real workflow removes the sample
 
   const state = startFlow(root, 'users can reset their password');
   const slug = state.slug;
@@ -201,7 +202,7 @@ test('flow advances through all seven gates and blocks when artifacts are missin
   fs.mkdirSync(srcDir, { recursive: true });
   assert.strictEqual(flowApprove(root, 'FEAT-001', { src: srcDir }).blocked, true);
 
-  const idx = loadWorkspace(path.join(root, 'specs'));
+  const idx = loadWorkspace(path.join(root, 'specloom', 'specs'));
   fs.writeFileSync(
     path.join(srcDir, 'reset.js'),
     `// @spec:REQ-100#${blockHash(idx.get('REQ-100'))}\n// @spec:TASK-100#${blockHash(idx.get('TASK-100'))}\nexport const reset = () => {};\n`,
@@ -222,7 +223,7 @@ test('flow advances through all seven gates and blocks when artifacts are missin
 test('flow gate rejects approved blocks that belong to a different feature', () => {
   const root = tmpdir();
   init(root);
-  fs.rmSync(path.join(root, 'specs', 'example-feature.loom'));
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
   startFlow(root, 'feature A');
   // Approved goal+met exist — but in an unrelated folder, not specs/<slug>/.
   writeBlocks(root, 'unrelated', 'other.loom',
@@ -250,10 +251,10 @@ test('feature numbering does not recycle ids after a deletion', () => {
   const root = tmpdir();
   startFlow(root, 'first');
   const second = startFlow(root, 'second');
-  fs.rmSync(path.join(root, '.specloom', 'flow'), { recursive: true, force: true });
-  fs.mkdirSync(path.join(root, '.specloom', 'flow'), { recursive: true });
+  fs.rmSync(path.join(root, 'specloom', 'flow'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(root, 'specloom', 'flow'), { recursive: true });
   fs.writeFileSync(
-    path.join(root, '.specloom', 'flow', `${second.slug}.json`),
+    path.join(root, 'specloom', 'flow', `${second.slug}.json`),
     JSON.stringify(second, null, 2),
   );
   const third = startFlow(root, 'third');
@@ -286,7 +287,7 @@ test('flow start --from seeds a feature from a requirements file', () => {
   // A2: slug derives from the first markdown heading
   assert.strictEqual(state.slug, 'feat-001-password-reset');
   // A1: the file's full content is the seeded requirement
-  const intent = fs.readFileSync(path.join(root, 'specs', state.slug, 'intent.loom'), 'utf8');
+  const intent = fs.readFileSync(path.join(root, 'specloom', 'specs', state.slug, 'intent.loom'), 'utf8');
   assert.ok(intent.includes('single-use email link'), 'intent.loom must carry the file content');
   // A3: a missing file fails naming the path
   assert.throws(() => startFlow(root, '', { from: path.join(root, 'absent.md') }), /absent\.md/);
@@ -296,7 +297,7 @@ test('flow start --from seeds a feature from a requirements file', () => {
 test('export renders deterministic markdown docs for a feature', () => {
   const root = tmpdir();
   init(root);
-  fs.rmSync(path.join(root, 'specs', 'example-feature.loom'));
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
   const state = startFlow(root, 'password reset');
   writeBlocks(root, state.slug, 'spec.loom',
     `::: id=GOAL-200 type=goal tier=1 status=approved\nReduce reset tickets.\n:::\n` +
@@ -306,17 +307,17 @@ test('export renders deterministic markdown docs for a feature', () => {
   const r = exportFeature(root, 'FEAT-001');
   // A1: section files plus one ADR per DEC block
   for (const rel of ['spec.md', 'verification.md', path.join('decisions', 'DEC-200.md')]) {
-    assert.ok(r.written.includes(path.join('docs', state.slug, rel)), `missing ${rel}`);
+    assert.ok(r.written.includes(path.join('specloom', 'docs', state.slug, rel)), `missing ${rel}`);
   }
   // A3: sections with no blocks write no file; written files name the source of truth
-  assert.ok(!fs.existsSync(path.join(root, 'docs', state.slug, 'architecture.md')), 'no arch blocks → no architecture.md');
-  assert.ok(!fs.existsSync(path.join(root, 'docs', state.slug, 'release.md')), 'no ship blocks → no release.md');
-  const spec = fs.readFileSync(path.join(root, 'docs', state.slug, 'spec.md'), 'utf8');
+  assert.ok(!fs.existsSync(path.join(root, 'specloom', 'docs', state.slug, 'architecture.md')), 'no arch blocks → no architecture.md');
+  assert.ok(!fs.existsSync(path.join(root, 'specloom', 'docs', state.slug, 'release.md')), 'no ship blocks → no release.md');
+  const spec = fs.readFileSync(path.join(root, 'specloom', 'docs', state.slug, 'spec.md'), 'utf8');
   assert.ok(spec.includes(`specs/${state.slug}/`), 'doc must name its source-of-truth folder');
   assert.ok(spec.includes('- A1: link is single-use'), 'acceptance lines must export verbatim');
   // A2: re-export is byte-identical
   exportFeature(root, 'FEAT-001');
-  assert.strictEqual(fs.readFileSync(path.join(root, 'docs', state.slug, 'spec.md'), 'utf8'), spec);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'specloom', 'docs', state.slug, 'spec.md'), 'utf8'), spec);
 });
 
 // 15. the ship playbook is the autopilot: one handover, three checkpoints. (REQ-AUTOPILOT A1-A4)
@@ -370,7 +371,7 @@ test('init alone installs workspace, protocol files, and the ship command', () =
   init(root);
   // A1: everything the agent needs exists after a single command
   for (const rel of [
-    'specs/constitution.loom',
+    'specloom/specs/constitution.loom',
     'CLAUDE.md',
     'AGENTS.md',
     '.github/copilot-instructions.md',
@@ -381,18 +382,18 @@ test('init alone installs workspace, protocol files, and the ship command', () =
     assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
   }
   // A3: re-running init never overwrites scaffold files the user has edited
-  const constitution = path.join(root, 'specs', 'constitution.loom');
+  const constitution = path.join(root, 'specloom', 'specs', 'constitution.loom');
   const edited = fs.readFileSync(constitution, 'utf8') + '\n# my note\n';
   fs.writeFileSync(constitution, edited);
   const second = init(root);
   assert.strictEqual(fs.readFileSync(constitution, 'utf8'), edited, 'edited scaffold file must survive re-init');
-  assert.ok(second.skipped.includes('specs/constitution.loom'), 'must report the skip');
+  assert.ok(second.skipped.includes('specloom/specs/constitution.loom'), 'must report the skip');
 });
 
 // 18. lint catches mechanically detectable authoring mistakes. (REQ-LINT A1-A5)
 test('lint flags missing acceptance, bad numbering, premature needs, dangling edges', () => {
   const root = tmpdir();
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   fs.mkdirSync(specs, { recursive: true });
   fs.writeFileSync(path.join(specs, 'bad.loom'),
     `::: id=REQ-800 type=requirement tier=1 status=draft\nNo acceptance lines here.\n:::\n` +
@@ -410,14 +411,14 @@ test('lint flags missing acceptance, bad numbering, premature needs, dangling ed
   assert.strictEqual(runCli(['lint', '--root', specs], root).status, 1);
   const cleanRoot = tmpdir();
   init(cleanRoot);
-  assert.strictEqual(runCli(['lint', '--root', path.join(cleanRoot, 'specs')], cleanRoot).status, 0);
+  assert.strictEqual(runCli(['lint', '--root', path.join(cleanRoot, 'specloom', 'specs')], cleanRoot).status, 0);
 });
 
 // 19. spec-stage gates block on lint findings in the feature's own folder. (REQ-LINT A6)
 test('flow gate blocks an approved requirement that fails lint', () => {
   const root = tmpdir();
   init(root);
-  fs.rmSync(path.join(root, 'specs', 'example-feature.loom'));
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
   const state = startFlow(root, 'lint gated feature');
   writeBlocks(root, state.slug, 'discover.loom',
     `::: id=GOAL-810 type=goal tier=1 status=approved\nGoal.\n:::\n` +
@@ -440,7 +441,7 @@ test('flow gate blocks an approved requirement that fails lint', () => {
 // 20. the gates speak GitHub: ::error annotations and a reusable action. (REQ-CIGATE A1-A3)
 test('verify and lint emit GitHub annotations; action.yml wires both', () => {
   const root = tmpdir();
-  const specs = path.join(root, 'specs');
+  const specs = path.join(root, 'specloom', 'specs');
   fs.mkdirSync(specs, { recursive: true });
   fs.writeFileSync(path.join(specs, 'f.loom'),
     `::: id=REQ-820 type=requirement tier=1 status=approved\nUnanchored and unacceptable.\n:::\n`);
@@ -466,7 +467,7 @@ test('flow list prints one line per feature and marks shipped', () => {
   startFlow(root, 'first feature');
   startFlow(root, 'second feature');
   // Ship the first one artificially: write its state as shipped.
-  const dir = path.join(root, '.specloom', 'flow');
+  const dir = path.join(root, 'specloom', 'flow');
   const f1 = JSON.parse(fs.readFileSync(path.join(dir, 'feat-001-first-feature.json'), 'utf8'));
   f1.stage = 'shipped';
   fs.writeFileSync(path.join(dir, 'feat-001-first-feature.json'), JSON.stringify(f1));
@@ -476,6 +477,37 @@ test('flow list prints one line per feature and marks shipped', () => {
   assert.strictEqual(lines.length, 2, 'one line per feature'); // A1
   assert.ok(lines[0].includes('FEAT-001') && lines[0].includes('SHIPPED'), 'shipped marked'); // A2
   assert.ok(lines[1].includes('FEAT-002') && lines[1].includes('discover'), 'active stage shown'); // A1
+});
+
+// 22. migrate moves a legacy split layout into the consolidated specloom/ home.
+test('migrate consolidates legacy specs/ + docs/ + .specloom/flow/ into specloom/', () => {
+  const root = tmpdir();
+  // Build a legacy workspace by hand: specs/, docs/, and .specloom/flow/.
+  fs.mkdirSync(path.join(root, 'specs'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'specs', 'constitution.loom'),
+    `::: id=CONSTITUTION type=invariant tier=0 status=approved\nInvariant.\n:::\n`);
+  fs.mkdirSync(path.join(root, 'docs', 'feat-001-x'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'docs', 'feat-001-x', 'spec.md'), '# spec\n');
+  fs.mkdirSync(path.join(root, '.specloom', 'flow'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.specloom', 'flow', 'feat-001-x.json'), '{"feature":"FEAT-001"}');
+
+  // Before: paths() detects the legacy layout.
+  assert.strictEqual(paths(root).legacy, true, 'legacy layout detected before migrate');
+
+  const r = migrate(root);
+  assert.strictEqual(r.already, false);
+  assert.strictEqual(r.migrated.length, 3, 'specs, docs, and flow all moved');
+
+  // After: everything lives under specloom/, the legacy shell is gone.
+  assert.ok(fs.existsSync(path.join(root, 'specloom', 'specs', 'constitution.loom')));
+  assert.ok(fs.existsSync(path.join(root, 'specloom', 'docs', 'feat-001-x', 'spec.md')));
+  assert.ok(fs.existsSync(path.join(root, 'specloom', 'flow', 'feat-001-x.json')));
+  assert.ok(!fs.existsSync(path.join(root, 'specs')), 'legacy specs/ removed');
+  assert.ok(!fs.existsSync(path.join(root, '.specloom')), 'empty legacy .specloom/ removed');
+  assert.strictEqual(paths(root).legacy, false, 'consolidated layout after migrate');
+
+  // Idempotent: a second migrate is a no-op.
+  assert.strictEqual(migrate(root).already, true, 'second migrate is a no-op');
 });
 
 // runner

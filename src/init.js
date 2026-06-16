@@ -1,6 +1,6 @@
 // Workspace scaffolder — the ONE onboarding command.
 //
-// `init` does everything a project needs: scaffolds `specs/`, appends the
+// `init` does everything a project needs: scaffolds `specloom/`, appends the
 // protocol to every tool's instructions file (adapt), and installs the
 // specloom-ship command (command). Never overwrites existing files —
 // running init in an established workspace is safe.
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { STAGES, typePrefix } from './flow.js';
 import { adapt } from './adapters.js';
 import { emitCommands } from './command.js';
+import { paths } from './paths.js';
 
 const PKG_PERSONAS = fileURLToPath(new URL('../personas', import.meta.url));
 
@@ -88,15 +89,19 @@ export function init(root = '.') {
   const created = [];
   const skipped = [];
 
-  writeIfAbsent(root, 'specs/constitution.loom', CONSTITUTION, created, skipped);
-  writeIfAbsent(root, 'specs/pipeline.loom', pipelineLoom(), created, skipped);
-  writeIfAbsent(root, 'specs/example-feature.loom', EXAMPLE, created, skipped);
+  // Scaffold into the resolved specs dir: `specloom/specs/` for a fresh or
+  // already-consolidated workspace, or the legacy `specs/` if one exists.
+  const specsRel = path.relative(root, paths(root).specs);
+
+  writeIfAbsent(root, path.join(specsRel, 'constitution.loom'), CONSTITUTION, created, skipped);
+  writeIfAbsent(root, path.join(specsRel, 'pipeline.loom'), pipelineLoom(), created, skipped);
+  writeIfAbsent(root, path.join(specsRel, 'example-feature.loom'), EXAMPLE, created, skipped);
 
   // Copy the package's persona contracts into the workspace.
   for (const name of fs.readdirSync(PKG_PERSONAS).sort()) {
     if (!name.endsWith('.loom')) continue;
     const content = fs.readFileSync(path.join(PKG_PERSONAS, name), 'utf8');
-    writeIfAbsent(root, path.join('specs/personas', name), content, created, skipped);
+    writeIfAbsent(root, path.join(specsRel, 'personas', name), content, created, skipped);
   }
 
   // One command onboards everything: protocol files (append-safe) + the

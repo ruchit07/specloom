@@ -12,6 +12,12 @@ import { init } from '../src/init.js';
 import { startFlow, flowStatus, flowNext, flowApprove, flowReject } from '../src/flow.js';
 import { emitCommands } from '../src/command.js';
 import { exportFeature } from '../src/export.js';
+import { paths } from '../src/paths.js';
+import { migrate } from '../src/migrate.js';
+
+// Default specs root for compile/verify/lint/hash/ls: the resolved workspace
+// (`specloom/specs`, or a legacy `specs/` if one exists). `--root` overrides.
+const SPECS = () => paths('.').specs;
 
 // The CLI is designed to be piped (`compile | pbcopy`, `ls | head`). A consumer
 // closing the pipe early must end us quietly, not crash with a stack trace.
@@ -50,16 +56,17 @@ function fail(msg) {
 
 const USAGE = `specloom <command>
 
-  init                                                  scaffold specs/
+  init                                                  scaffold specloom/ (specs + flow + docs)
+  migrate                                               move a legacy specs/+docs/ workspace into specloom/
   adapt [claude|cursor|copilot|agents|windsurf|all]     emit protocol files
   compile --task TASK-001 [--persona engineer]
-          [--budget 8000] [--root specs]                bundle -> stdout; stats -> stderr
-  verify  [--root specs] [--src .] [--format github]    drift gate; exit 1 on findings
-  lint    [--root specs] [--format github]              spec-quality gate; exit 1 on findings
-  hash    REQ-001 [--root specs]                        print @spec:REQ-001#<hash>
-  ls      [--root specs]                                list all blocks
+          [--budget 8000] [--root DIR]                  bundle -> stdout; stats -> stderr
+  verify  [--root DIR] [--src .] [--format github]      drift gate; exit 1 on findings
+  lint    [--root DIR] [--format github]                spec-quality gate; exit 1 on findings
+  hash    REQ-001 [--root DIR]                          print @spec:REQ-001#<hash>
+  ls      [--root DIR]                                  list all blocks
   command [claude|cursor|copilot|windsurf|generic|all]  emit the ship orchestration playbook
-  export  [FEAT-001] [--out docs] [--root .]            render a feature's blocks to markdown docs
+  export  [FEAT-001] [--out DIR] [--root .]             render a feature's blocks to markdown docs
   flow start "<requirement>" | --from req.md            begin a feature at stage 1 (discover)
   flow list                                             every feature and its stage
   flow status [FEAT-001]                                show stage / persona / outputs / gate
@@ -98,7 +105,7 @@ function main() {
       case 'compile': {
         if (!flags.task) fail('compile requires --task TASK-XXX');
         const { text, hash, manifest } = compile({
-          root: flags.root || 'specs',
+          root: flags.root || SPECS(),
           taskId: flags.task,
           persona: flags.persona || null,
           maxTokens: flags.budget ? Number(flags.budget) : undefined,
@@ -116,7 +123,7 @@ function main() {
 
       case 'verify': {
         const { findings, ok } = verify({
-          root: flags.root || 'specs',
+          root: flags.root || SPECS(),
           src: flags.src || '.',
         });
         if (ok) {
@@ -130,7 +137,7 @@ function main() {
       }
 
       case 'lint': {
-        const { findings, ok } = lint({ root: flags.root || 'specs' });
+        const { findings, ok } = lint({ root: flags.root || SPECS() });
         if (ok) {
           process.stderr.write('[specloom] lint clean\n');
           process.exit(0);
@@ -144,7 +151,7 @@ function main() {
       case 'hash': {
         const id = positional[0];
         if (!id) fail('hash requires a block id, e.g. `specloom hash REQ-001`');
-        const index = loadWorkspace(flags.root || 'specs');
+        const index = loadWorkspace(flags.root || SPECS());
         const block = index.get(id);
         if (!block) fail(`no block ${id}`);
         process.stdout.write(`@spec:${id}#${blockHash(block)}\n`);
@@ -152,7 +159,7 @@ function main() {
       }
 
       case 'ls': {
-        const index = loadWorkspace(flags.root || 'specs');
+        const index = loadWorkspace(flags.root || SPECS());
         const rows = [...index.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
         for (const b of rows) {
           process.stdout.write(`${b.id}\t${b.type}\ttier${b.tier}\t${b.status}\t${b.file}\n`);
@@ -168,12 +175,29 @@ function main() {
       }
 
       case 'export': {
-        const r = exportFeature(flags.root || '.', positional[0], { out: flags.out || 'docs' });
+        const r = exportFeature(flags.root || '.', positional[0], { out: flags.out || null });
         if (r.written.length === 0) {
-          process.stdout.write(`nothing to export for ${r.feature} (no blocks in specs/${r.slug}/)\n`);
+          process.stdout.write(`nothing to export for ${r.feature} (no blocks for ${r.slug})\n`);
           break;
         }
         for (const f of r.written) process.stdout.write(`wrote ${f}\n`);
+        break;
+      }
+
+      case 'migrate': {
+        const root = flags.root || '.';
+        const { migrated, already } = migrate(root);
+        if (already) {
+          process.stdout.write('already consolidated — specloom/specs/ exists, nothing to do\n');
+          break;
+        }
+        if (migrated.length === 0) {
+          process.stdout.write('nothing to migrate (no legacy specs/, docs/, or .specloom/flow/ found)\n');
+          break;
+        }
+        for (const m of migrated) process.stdout.write(`moved ${m}\n`);
+        adapt('all', root); // refresh protocol wording for the new layout
+        process.stdout.write('done. specloom/ is now your single artifact home.\n');
         break;
       }
 

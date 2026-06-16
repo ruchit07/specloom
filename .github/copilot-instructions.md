@@ -1,5 +1,5 @@
 <!-- specloom:begin -->
-SpecLoom is active in this repo. The `.loom` workspace under `specs/` is the single source of truth.
+SpecLoom is active in this repo. The `.loom` workspace under `specloom/specs/` is the single source of truth.
 
 When the user hands you a requirement (a sentence, a paragraph, or a markdown file), drive it
 end-to-end with the ship playbook — `/specloom-ship` if your tool has commands, otherwise follow

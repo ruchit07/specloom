@@ -10,6 +10,7 @@ import path from 'node:path';
 import { loadWorkspace } from './parser.js';
 import { verify } from './verify.js';
 import { lint } from './lint.js';
+import { paths } from './paths.js';
 
 // Single source of truth for the pipeline. init.js renders pipeline.loom from this.
 export const STAGES = [
@@ -57,7 +58,16 @@ function stableStringify(value) {
 }
 
 function flowDir(root) {
-  return path.join(root, '.specloom', 'flow');
+  return paths(root).flow;
+}
+
+// On-disk specs folder for a feature, and its repo-relative form for messages
+// and agent instructions (so blocks get written to the right place).
+function featDir(root, slug) {
+  return path.join(paths(root).specs, slug);
+}
+function featRel(root, slug) {
+  return path.relative(root, featDir(root, slug)) || `${slug}`;
 }
 
 function statePath(root, slug) {
@@ -128,9 +138,9 @@ export function startFlow(root, description, { from = null } = {}) {
   saveState(root, state);
 
   // Seed the requirement into the workspace so it is in context from step one.
-  const featDir = path.join(root, 'specs', slug);
-  fs.mkdirSync(featDir, { recursive: true });
-  const intent = path.join(featDir, 'intent.loom');
+  const dir = featDir(root, slug);
+  fs.mkdirSync(dir, { recursive: true });
+  const intent = path.join(dir, 'intent.loom');
   if (!fs.existsSync(intent)) {
     fs.writeFileSync(
       intent,
@@ -155,7 +165,7 @@ export function flowStatus(root, feature) {
     personas: def.personas,
     outputs: def.outputs,
     gate: def.gate,
-    folder: `specs/${state.slug}/`,
+    folder: `${featRel(root, state.slug)}/`,
   };
 }
 
@@ -169,14 +179,15 @@ export function flowNext(root, feature) {
   const outputs = def.outputs[0] === '__code__' ? 'code + tests (no new spec block types)' : def.outputs.map((t) => typePrefix(t) + '-*').join(', ');
   // Multi-line requirements (handed over via --from) live in intent.loom; the
   // instruction stays one line and points there instead of dumping the file.
+  const folder = featRel(root, state.slug);
   const requirement = state.description.includes('\n')
-    ? `${titleOf(state.description)}  (full text: specs/${state.slug}/intent.loom)`
+    ? `${titleOf(state.description)}  (full text: ${folder}/intent.loom)`
     : state.description;
   const lines = [
     `STAGE: ${def.id}   FEATURE: ${state.feature}   PERSONA(S): ${def.personas.join(' + ')}`,
     `Requirement: ${requirement}`,
     ``,
-    `Produce ONLY these block types into specs/${state.slug}/ : ${outputs}`,
+    `Produce ONLY these block types into ${folder}/ : ${outputs}`,
   ];
   if (def.id === 'build') {
     lines.push(
@@ -187,7 +198,7 @@ export function flowNext(root, feature) {
     );
   } else {
     lines.push(
-      `Adopt the persona contract (it is in the compiled bundle / specs/personas/).`,
+      `Adopt the persona contract (it is in the compiled bundle / ${path.relative(root, path.join(paths(root).specs, 'personas'))}/).`,
       `Every new block starts as status=draft. If anything is ambiguous, output \`NEED: <question>\` and STOP — never invent.`,
     );
   }
@@ -207,7 +218,7 @@ export function flowApprove(root, feature, { src = '.' } = {}) {
     return { advanced: false, blocked: true, reason: `${state.feature} is already shipped`, stage: SHIPPED };
   }
   const def = stageDef(state.stage);
-  const specsDir = path.join(root, 'specs');
+  const specsDir = paths(root).specs;
 
   let blockedReason = null;
 
@@ -229,7 +240,7 @@ export function flowApprove(root, feature, { src = '.' } = {}) {
     );
     const missing = def.outputs.filter((t) => !approvedTypes.has(t));
     if (missing.length) {
-      blockedReason = `${def.gate}: no approved block(s) of type ${missing.join(', ')} in specs/${state.slug}/`;
+      blockedReason = `${def.gate}: no approved block(s) of type ${missing.join(', ')} in ${featRel(root, state.slug)}/`;
     } else {
       // Existence is not enough: the feature's own blocks must also be
       // well-formed. Lint findings outside this feature never block it.
@@ -260,7 +271,7 @@ export function flowReject(root, feature, reason) {
   return {
     stage: state.stage,
     message:
-      `${state.feature} stays at stage "${state.stage}". Revise the ${def.id} blocks in specs/${state.slug}/ ` +
+      `${state.feature} stays at stage "${state.stage}". Revise the ${def.id} blocks in ${featRel(root, state.slug)}/ ` +
       `and re-present for approval.` + (reason ? ` Reason: ${reason}` : ''),
   };
 }
