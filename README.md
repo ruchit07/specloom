@@ -17,9 +17,11 @@ npx @ruchit07/specloom init
 
 That's the entire setup. It is **safe for existing projects**: your `CLAUDE.md` / `AGENTS.md` / `.github/copilot-instructions.md` are **never overwritten** — SpecLoom appends its ~250-token protocol at the end between `<!-- specloom:begin/end -->` markers and leaves your content untouched (re-running updates only that section). It installs:
 
-- `specs/` — the spec workspace (constitution, pipeline, 10 persona contracts, a sample)
+- `specloom/` — the single artifact home: `specloom/specs/` (constitution, pipeline, 10 persona contracts, a sample), `specloom/flow/` (pipeline state), and `specloom/docs/` (generated docs)
 - the protocol into every agent's instructions file (Claude Code, Cursor, Copilot, Windsurf, AGENTS.md)
-- the **`specloom-ship`** command for every tool + a universal `SPECLOOM_SHIP.md`
+- the **`specloom-ship`** command (solo) plus the **`specloom-po` / `specloom-arch` / `specloom-dev`** team commands for every tool + universal `SPECLOOM_*.md` files
+
+> Upgrading from a pre-`specloom/` layout (`specs/` + `docs/` + `.specloom/`)? Run `npx @ruchit07/specloom migrate` once — it moves everything under `specloom/` and leaves your code untouched.
 
 ### Step 2 — hand over the requirement
 
@@ -46,10 +48,10 @@ That's your whole job. If the agent is missing information it asks (`NEED: …`)
 ### What you have when it ships
 
 ```text
-src/…                 code, every unit stamped @spec:REQ-xxx#hash
-test/…                one test per acceptance line
-specs/<feature>/      typed spec blocks — the single source of truth
-docs/<feature>/       generated, stakeholder-ready:
+src/…                          code, every unit stamped @spec:REQ-xxx#hash
+test/…                         one test per acceptance line
+specloom/specs/<feature>/      typed spec blocks — the single source of truth
+specloom/docs/<feature>/       generated, stakeholder-ready:
   spec.md             requirements + acceptance criteria
   architecture.md     architecture, interfaces, security
   decisions/DEC-*.md  one ADR per decision
@@ -105,9 +107,17 @@ This pair is the smallest possible team adoption: nobody has to change how they 
 
 ## Adopting at your scale
 
-**Solo developer** — use the whole loop: `init`, hand requirements to `/specloom-ship`, review three checkpoints. You get a second brain that never forgets the spec, plus the paper trail (`docs/<feature>/`) that makes your POC look like a team built it.
+**Solo developer** — use the whole loop: `init`, hand requirements to `/specloom-ship`, review three checkpoints. You get a second brain that never forgets the spec, plus the paper trail (`specloom/docs/<feature>/`) that makes your POC look like a team built it.
 
-**Team / mid-size company** — start with the CI gate above on one repo; zero workflow change, immediate value. Then let individual devs use `/specloom-ship` for their features — `specloom flow list` shows every feature and its stage for standup, gates are feature-scoped so concurrent work never collides, and `owner=` on blocks records who signs what.
+**Team / mid-size company** — start with the CI gate above on one repo; zero workflow change, immediate value. Then run the pipeline as **three asynchronous handoffs** instead of one solo session — the same engine, split across roles:
+
+| Command | Role | Owns | Hands off when |
+|---|---|---|---|
+| `/specloom-po` | PO | discover + specify (goal, metrics, requirements, UX) | the spec is approved |
+| `/specloom-arch` | Architect | design + plan (architecture, decisions, security, NFRs, tasks) | the design + plan are approved |
+| `/specloom-dev` | Dev + QA | build → verify → ship (code, tests, verification, release) | the feature ships |
+
+A PO can refine `FEAT-005` two sprints ahead while Dev builds `FEAT-003` — each feature keeps its own state, so concurrent work never collides. Each command refuses to work a feature **out of band** (`flow next --role` exits non-zero), so nobody designs against an unapproved spec or builds against an unapproved plan. `specloom flow list` is the board (feature · stage · band · gate); `flow approve --by <name>` records who signed each gate off; `flow reject --to <stage>` bounces a feature back to an earlier band for rework. `/specloom-ship` (solo, all bands) stays available for small features.
 
 **Enterprise / AI-native workflow** — the audit story is built in: every bundle is content-hashed (any agent output is traceable to the exact context that produced it), every gate approval is recorded in an append-only ledger per feature, decisions are first-class `DEC-*` blocks exported as ADRs, and `verify` makes spec/code conformance a continuously enforced control rather than a quarterly review. Map the seven stages onto your sprint ritual: spec review = refinement, checkpoints = the definition of done.
 
@@ -147,17 +157,21 @@ All commands (you'll rarely need them yourself):
 
 | Command | What it does |
 |---|---|
-| `specloom init` | **the one setup command** — workspace + protocol files (append-safe) + ship command |
+| `specloom init` | **the one setup command** — `specloom/` workspace + protocol files (append-safe) + all commands |
+| `specloom migrate` | move a legacy `specs/` + `docs/` + `.specloom/` workspace into the single `specloom/` home |
 | `specloom flow start "<req>"` \| `--from req.md` | start a feature; `flow status/next/approve/reject` drive the stages |
-| `specloom compile --task TASK-001 [--persona engineer] [--budget 8000]` | deterministic bundle → stdout |
+| `specloom flow next [FEAT] --role po\|architect\|dev` | the band guard — prints the stage instruction, exits 1 if the feature is out of your band |
+| `specloom flow approve [FEAT] --by <name>` · `flow reject [FEAT] --to <stage>` | sign a gate off (recorded) · bounce a feature back to an earlier band |
+| `specloom compile --task TASK-001 [--persona engineer] [--budget 8000] [--manifest-only]` | deterministic bundle → stdout (`--manifest-only` = hash + block ids, no bodies) |
+| `specloom digest [FEAT-001] [--stage S]` | compact, deterministic checkpoint review of a band's blocks |
 | `specloom verify [--format github]` | drift gate; exit 1 on findings — put it in CI |
 | `specloom lint [--format github]` | spec-quality gate: missing acceptance lines, bad numbering, premature/dangling needs |
-| `specloom flow list` | every feature and its stage — the standup view |
-| `specloom export [FEAT-001]` | render a feature's blocks → `docs/` (spec, ADRs, traceability, release) |
+| `specloom flow list` | the board: every feature · stage · band · gate |
+| `specloom export [FEAT-001]` | render a feature's blocks → `specloom/docs/` (spec, ADRs, traceability, release) |
 | `specloom hash REQ-001` · `specloom ls` | print an anchor · list all blocks |
-| `specloom adapt [target\|all]` · `specloom command [target\|all]` | re-emit protocol files / ship command individually |
+| `specloom adapt [target\|all]` · `specloom command [target\|all]` | re-emit protocol files / commands individually |
 
-Programmatic API: `import { compile, verify, exportFeature, blockHash } from '@ruchit07/specloom'`.
+Programmatic API: `import { compile, verify, exportFeature, digest, blockHash } from '@ruchit07/specloom'`.
 
 ---
 

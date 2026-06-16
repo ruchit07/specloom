@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 — 2026-06-16
+
+One artifact home, an async team workflow, and two token-savers.
+
+- **Single `specloom/` home.** All generated artifacts now live under one visible directory: `specloom/specs/` (source of truth), `specloom/flow/` (pipeline state), `specloom/docs/` (generated). A new central path resolver (`paths()`) auto-detects legacy split layouts (`specs/` + `docs/` + `.specloom/`) so existing workspaces keep working untouched, and **`specloom migrate`** moves a legacy workspace into the consolidated home (code is left alone — drift anchors carry block ids, not paths).
+- **Team mode — three asynchronous role commands.** Every stage now carries a `band` (po | architect | dev), grouping the pipeline into three handoffs. New playbooks **`/specloom-po`** (discover + specify), **`/specloom-arch`** (design + plan), **`/specloom-dev`** (build → verify → ship) are emitted for every tool alongside the unchanged solo **`/specloom-ship`**. `flow next --role <band>` is the entry guard — it exits non-zero if a feature is out of your band, so nobody designs against an unapproved spec or builds against an unapproved plan.
+- **Gate sign-offs + rework bounce.** `flow approve --by <name>` records who signed each gate off (`{by, at}`) for a team audit trail; `flow reject --to <stage>` bounces a feature back to an earlier band, clearing that stage's gate and every gate after it. `flow list` is now a board: feature · stage · band · gate.
+- **Token-savers.** `compile --manifest-only` emits just the bundle header (hash + block ids, no bodies) so an agent can skip re-pulling an unchanged bundle; **`specloom digest [FEAT] [--stage S]`** prints a compact, deterministic checkpoint review of a band's blocks (acceptance lines verbatim) instead of the agent re-rendering full bodies in chat.
+- 7 new e2e tests (28 total); README gains the team-workflow table and migration note.
+
 ## 0.6.0 — 2026-06-12
 
 Team-grade gates: spec-quality lint, GitHub-native CI, and the pipeline standup view.
