@@ -21,6 +21,7 @@ If anything is ambiguous, output `NEED: <question>` and STOP — never invent.
 
 ## ✋ CHECKPOINT — SPEC REVIEW
 Present compactly in chat: the goal, every REQ with its acceptance lines, the UX notes.
+(`specloom digest <FEAT>` prints exactly this — a tight, deterministic review payload.)
 Ask the PO: **approve, or what should change?**
 On approval: set those blocks `status=approved`, then run for discover and specify:
 ```bash

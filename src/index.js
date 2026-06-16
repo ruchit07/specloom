@@ -12,3 +12,4 @@ export { emitCommands, COMMAND_TARGETS } from './command.js';
 export { exportFeature } from './export.js';
 export { paths } from './paths.js';
 export { migrate } from './migrate.js';
+export { digest } from './digest.js';

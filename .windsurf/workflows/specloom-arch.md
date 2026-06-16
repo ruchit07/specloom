@@ -18,7 +18,8 @@ once tasks exist). `NEED: <question>` and STOP on ambiguity — never invent.
 
 ## ✋ CHECKPOINT — DESIGN & PLAN REVIEW
 Present in chat: each decision with its consequence, the interfaces, the security/NFR notes,
-and the task list. Ask: **approve, or what should change?**
+and the task list. (`specloom digest <FEAT>` prints a compact review payload.)
+Ask: **approve, or what should change?**
 On approval: set blocks `status=approved`, then run for design and plan:
 ```bash
 specloom flow approve <FEAT> --by "<approver>"

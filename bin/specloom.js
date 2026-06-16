@@ -15,6 +15,7 @@ import { emitCommands } from '../src/command.js';
 import { exportFeature } from '../src/export.js';
 import { paths } from '../src/paths.js';
 import { migrate } from '../src/migrate.js';
+import { digest } from '../src/digest.js';
 
 // Default specs root for compile/verify/lint/hash/ls: the resolved workspace
 // (`specloom/specs`, or a legacy `specs/` if one exists). `--root` overrides.
@@ -71,7 +72,9 @@ const USAGE = `specloom <command>
   migrate                                               move a legacy specs/+docs/ workspace into specloom/
   adapt [claude|cursor|copilot|agents|windsurf|all]     emit protocol files
   compile --task TASK-001 [--persona engineer]
-          [--budget 8000] [--root DIR]                  bundle -> stdout; stats -> stderr
+          [--budget 8000] [--root DIR]
+          [--manifest-only]                             bundle -> stdout (or just hash+block ids); stats -> stderr
+  digest  [FEAT-001] [--stage specify]                  compact checkpoint review of a band's blocks
   verify  [--root DIR] [--src .] [--format github]      drift gate; exit 1 on findings
   lint    [--root DIR] [--format github]                spec-quality gate; exit 1 on findings
   hash    REQ-001 [--root DIR]                          print @spec:REQ-001#<hash>
@@ -123,7 +126,16 @@ function main() {
           persona: flags.persona || null,
           maxTokens: flags.budget ? Number(flags.budget) : undefined,
         });
-        process.stdout.write(text);
+        // --manifest-only: emit just the bundle header (hash + block ids), no
+        // bodies — so an agent can check "do I already hold this bundle?" before
+        // pulling the full text. The hash matches the full bundle's hash.
+        if (flags['manifest-only']) {
+          process.stdout.write(
+            `<!-- specloom bundle hash=${hash} -->\n<!-- manifest ${JSON.stringify(manifest)} -->\n`,
+          );
+        } else {
+          process.stdout.write(text);
+        }
         process.stderr.write(
           `[specloom] hash=${hash} blocks=${manifest.blocks.length} ` +
             `est_tokens=${manifest.est_tokens}/${manifest.budget} ` +
@@ -211,6 +223,12 @@ function main() {
         for (const m of migrated) process.stdout.write(`moved ${m}\n`);
         adapt('all', root); // refresh protocol wording for the new layout
         process.stdout.write('done. specloom/ is now your single artifact home.\n');
+        break;
+      }
+
+      case 'digest': {
+        const d = digest(flags.root || '.', positional[0], { stage: flags.stage && flags.stage !== true ? flags.stage : null });
+        process.stdout.write(d.text);
         break;
       }
 

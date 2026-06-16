@@ -46,7 +46,8 @@ If anything is ambiguous, ask the human a focused question (\`NEED: <question>\`
 
 ## ✋ CHECKPOINT 1 — SPEC REVIEW
 Present compactly in chat: the goal, every REQ with its acceptance lines, each decision with its
-consequence, and the task list. Ask: **approve, or what should change?**
+consequence, and the task list. (\`specloom digest <FEAT>\` prints a compact, deterministic
+review payload — cheaper than re-rendering blocks by hand.) Ask: **approve, or what should change?**
 - On change requests: revise the drafts, re-present, stay at this checkpoint.
 - On approval: set those blocks to \`status=approved\`, then run \`specloom flow approve <FEAT>\`
   four times — discover, specify, design, plan must each pass.
@@ -113,6 +114,7 @@ If anything is ambiguous, output \`NEED: <question>\` and STOP — never invent.
 
 ## ✋ CHECKPOINT — SPEC REVIEW
 Present compactly in chat: the goal, every REQ with its acceptance lines, the UX notes.
+(\`specloom digest <FEAT>\` prints exactly this — a tight, deterministic review payload.)
 Ask the PO: **approve, or what should change?**
 On approval: set those blocks \`status=approved\`, then run for discover and specify:
 \`\`\`bash
@@ -147,7 +149,8 @@ once tasks exist). \`NEED: <question>\` and STOP on ambiguity — never invent.
 
 ## ✋ CHECKPOINT — DESIGN & PLAN REVIEW
 Present in chat: each decision with its consequence, the interfaces, the security/NFR notes,
-and the task list. Ask: **approve, or what should change?**
+and the task list. (\`specloom digest <FEAT>\` prints a compact review payload.)
+Ask: **approve, or what should change?**
 On approval: set blocks \`status=approved\`, then run for design and plan:
 \`\`\`bash
 specloom flow approve <FEAT> --by "<approver>"

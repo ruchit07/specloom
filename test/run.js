@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   compile, blockHash, verify, adapt, init, loadWorkspace, estimateTokens,
   startFlow, flowStatus, flowApprove, flowReject, flowRole, emitCommands, exportFeature, lint,
-  paths, migrate,
+  paths, migrate, digest,
 } from '../src/index.js';
 
 const BIN = fileURLToPath(new URL('../bin/specloom.js', import.meta.url));
@@ -611,6 +611,41 @@ test('emitCommands writes po/arch/dev role playbooks for every tool', () => {
   assert.ok(po.includes('--role po') && po.includes('/specloom-arch'), 'PO guards its band and hands off to arch');
   const dev = fs.readFileSync(path.join(root, 'SPECLOOM_DEV.md'), 'utf8');
   assert.ok(dev.includes('--role dev') && dev.includes('RELEASE GO/NO-GO'), 'Dev guards its band and ships');
+});
+
+// 27. compile --manifest-only emits the header (hash + block ids), no bodies — the
+//     bundle short-circuit that lets an agent skip re-pulling an unchanged bundle.
+test('compile --manifest-only emits the same hash as the full bundle, without bodies', () => {
+  const root = tmpdir();
+  init(root);
+  const specs = path.join(root, 'specloom', 'specs');
+  const full = compile({ root: specs, taskId: 'TASK-001', persona: 'engineer' });
+  const r = runCli(['compile', '--task', 'TASK-001', '--persona', 'engineer', '--manifest-only', '--root', specs], root);
+  assert.strictEqual(r.status, 0);
+  assert.ok(r.stdout.includes(`hash=${full.hash}`), 'manifest hash matches the full bundle hash');
+  assert.ok(r.stdout.includes('"blocks":'), 'manifest lists the block ids');
+  assert.ok(!r.stdout.includes('## Operating rules'), 'manifest-only omits block bodies');
+  assert.ok(r.stdout.length < full.text.length, 'manifest-only is smaller than the full bundle');
+});
+
+// 28. digest renders a compact, deterministic checkpoint payload for a band.
+test('digest summarizes a band compactly and keeps acceptance lines verbatim', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
+  const state = startFlow(root, 'export reports as csv');
+  writeBlocks(root, state.slug, 's.loom',
+    `::: id=GOAL-600 type=goal tier=1 status=approved\nSelf-serve CSV export.\nLots of extra prose that should NOT appear in the digest.\n:::\n` +
+    `::: id=REQ-600 type=requirement needs=[GOAL-600] tier=1 status=draft\nExport the current view to CSV.\nAcceptance:\n- A1: CSV matches the on-screen rows\n:::\n` +
+    `::: id=UX-600 type=ux tier=1 status=draft\nExport button with progress.\n:::\n`);
+
+  const d = digest(root, 'FEAT-001', { stage: 'specify' });
+  assert.strictEqual(d.band, 'po', 'specify belongs to the po band');
+  assert.ok(d.text.includes('- GOAL-600 [approved] Self-serve CSV export.'), 'block id + status + first line');
+  assert.ok(d.text.includes('- A1: CSV matches the on-screen rows'), 'acceptance lines kept verbatim');
+  assert.ok(!d.text.includes('extra prose'), 'non-first, non-acceptance body lines are dropped');
+  // Deterministic: two digests are byte-identical.
+  assert.strictEqual(digest(root, 'FEAT-001', { stage: 'specify' }).text, d.text);
 });
 
 // runner

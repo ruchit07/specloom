@@ -34,7 +34,8 @@ If anything is ambiguous, ask the human a focused question (`NEED: <question>`) 
 
 ## ✋ CHECKPOINT 1 — SPEC REVIEW
 Present compactly in chat: the goal, every REQ with its acceptance lines, each decision with its
-consequence, and the task list. Ask: **approve, or what should change?**
+consequence, and the task list. (`specloom digest <FEAT>` prints a compact, deterministic
+review payload — cheaper than re-rendering blocks by hand.) Ask: **approve, or what should change?**
 - On change requests: revise the drafts, re-present, stay at this checkpoint.
 - On approval: set those blocks to `status=approved`, then run `specloom flow approve <FEAT>`
   four times — discover, specify, design, plan must each pass.
