@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   compile, blockHash, verify, adapt, init, loadWorkspace, estimateTokens,
-  startFlow, flowStatus, flowApprove, emitCommands, exportFeature, lint,
+  startFlow, flowStatus, flowApprove, flowReject, flowRole, emitCommands, exportFeature, lint,
   paths, migrate,
 } from '../src/index.js';
 
@@ -508,6 +508,109 @@ test('migrate consolidates legacy specs/ + docs/ + .specloom/flow/ into specloom
 
   // Idempotent: a second migrate is a no-op.
   assert.strictEqual(migrate(root).already, true, 'second migrate is a no-op');
+});
+
+// 23. role bands gate async handoffs: a feature can only be worked in its band.
+test('flowRole guards the band; flow next --role refuses out-of-band work', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
+  const state = startFlow(root, 'export reports as csv');
+  const slug = state.slug;
+
+  // At discover → PO band. PO may work it; Dev may not (not ready yet).
+  assert.strictEqual(flowRole(root, 'FEAT-001', 'po').ok, true);
+  const devEarly = flowRole(root, 'FEAT-001', 'dev');
+  assert.strictEqual(devEarly.ok, false);
+  assert.ok(/not ready yet/.test(devEarly.reason), 'dev too early → not ready');
+  // CLI mirrors it: exit 1 with the reason.
+  assert.strictEqual(runCli(['flow', 'next', 'FEAT-001', '--role', 'dev'], root).status, 1);
+  assert.strictEqual(runCli(['flow', 'next', 'FEAT-001', '--role', 'po'], root).status, 0);
+
+  // Approve the PO band (discover + specify) → feature parks in architect band.
+  writeBlocks(root, slug, 'd.loom',
+    `::: id=GOAL-300 type=goal tier=1 status=approved\nSelf-serve CSV export.\n:::\n` +
+    `::: id=MET-300 type=met tier=1 status=approved\nExport requests/week.\n:::\n`);
+  flowApprove(root, 'FEAT-001');
+  writeBlocks(root, slug, 's.loom',
+    `::: id=REQ-300 type=requirement needs=[GOAL-300] tier=1 status=approved\nExport current view to CSV.\nAcceptance:\n- A1: CSV matches the on-screen rows\n:::\n` +
+    `::: id=UX-300 type=ux tier=1 status=approved\nExport button + progress + error states.\n:::\n`);
+  flowApprove(root, 'FEAT-001');
+
+  // Now design → architect band. PO is already past; architect is in band.
+  assert.strictEqual(flowStatus(root, 'FEAT-001').band, 'architect');
+  const poLate = flowRole(root, 'FEAT-001', 'po');
+  assert.strictEqual(poLate.ok, false);
+  assert.ok(/already past/.test(poLate.reason), 'po after handoff → already past');
+  assert.strictEqual(flowRole(root, 'FEAT-001', 'architect').ok, true);
+});
+
+// 24. gates record who signed them off, for a team's async audit trail.
+test('flow approve records the approver and a timestamp on the gate', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
+  const state = startFlow(root, 'audit trail feature');
+  writeBlocks(root, state.slug, 'd.loom',
+    `::: id=GOAL-400 type=goal tier=1 status=approved\nGoal.\n:::\n` +
+    `::: id=MET-400 type=met tier=1 status=approved\nMetric.\n:::\n`);
+  const r = flowApprove(root, 'FEAT-001', { by: 'Ruchit' });
+  assert.strictEqual(r.by, 'Ruchit');
+  const stateFile = path.join(root, 'specloom', 'flow', `${state.slug}.json`);
+  const saved = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.strictEqual(saved.gates.discover.by, 'Ruchit', 'approver recorded on the gate');
+  assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(saved.gates.discover.at), 'timestamp recorded on the gate');
+});
+
+// 25. reject --to bounces a feature back to a prior band, clearing later gates.
+test('flow reject --to reopens an earlier stage and clears downstream gates', () => {
+  const root = tmpdir();
+  init(root);
+  fs.rmSync(path.join(root, 'specloom', 'specs', 'example-feature.loom'));
+  const state = startFlow(root, 'bounce feature');
+  writeBlocks(root, state.slug, 'd.loom',
+    `::: id=GOAL-500 type=goal tier=1 status=approved\nGoal.\n:::\n` +
+    `::: id=MET-500 type=met tier=1 status=approved\nMetric.\n:::\n`);
+  flowApprove(root, 'FEAT-001');
+  writeBlocks(root, state.slug, 's.loom',
+    `::: id=REQ-500 type=requirement needs=[GOAL-500] tier=1 status=approved\nReq.\nAcceptance:\n- A1: works\n:::\n` +
+    `::: id=UX-500 type=ux tier=1 status=approved\nUX.\n:::\n`);
+  flowApprove(root, 'FEAT-001'); // now at design (architect band)
+  assert.strictEqual(flowStatus(root, 'FEAT-001').stage, 'design');
+
+  // Architect bounces the spec back to the PO.
+  const r = flowReject(root, 'FEAT-001', 'REQ-500 acceptance unclear', { to: 'specify' });
+  assert.strictEqual(r.reopened, true);
+  assert.strictEqual(r.stage, 'specify');
+  assert.strictEqual(flowStatus(root, 'FEAT-001').stage, 'specify');
+  const saved = JSON.parse(fs.readFileSync(path.join(root, 'specloom', 'flow', `${state.slug}.json`), 'utf8'));
+  assert.ok(!('specify' in saved.gates), 'reopened stage gate cleared');
+  assert.ok('discover' in saved.gates, 'gates before the target are kept');
+});
+
+// 26. the three role commands are emitted for every tool, alongside the solo ship command.
+test('emitCommands writes po/arch/dev role playbooks for every tool', () => {
+  const root = tmpdir();
+  emitCommands('all', root);
+  for (const rel of [
+    '.claude/commands/specloom-po.md',
+    '.claude/commands/specloom-arch.md',
+    '.claude/commands/specloom-dev.md',
+    '.cursor/commands/specloom-po.md',
+    '.github/prompts/specloom-arch.prompt.md',
+    '.windsurf/workflows/specloom-dev.md',
+    'SPECLOOM_PO.md',
+    'SPECLOOM_ARCH.md',
+    'SPECLOOM_DEV.md',
+    'SPECLOOM_SHIP.md',
+  ]) {
+    assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
+  }
+  // Each role playbook stays in its band and names its handoff.
+  const po = fs.readFileSync(path.join(root, 'SPECLOOM_PO.md'), 'utf8');
+  assert.ok(po.includes('--role po') && po.includes('/specloom-arch'), 'PO guards its band and hands off to arch');
+  const dev = fs.readFileSync(path.join(root, 'SPECLOOM_DEV.md'), 'utf8');
+  assert.ok(dev.includes('--role dev') && dev.includes('RELEASE GO/NO-GO'), 'Dev guards its band and ships');
 });
 
 // runner

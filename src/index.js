@@ -7,7 +7,7 @@ export { verify, formatFindings, formatGithub } from './verify.js';
 export { lint, formatLint } from './lint.js';
 export { adapt, TARGETS } from './adapters.js';
 export { init } from './init.js';
-export { STAGES, startFlow, flowState, flowStatus, flowNext, flowApprove, flowReject, slugify, listFlows } from './flow.js';
+export { STAGES, BANDS, bandOf, startFlow, flowState, flowStatus, flowRole, flowNext, flowApprove, flowReject, slugify, listFlows } from './flow.js';
 export { emitCommands, COMMAND_TARGETS } from './command.js';
 export { exportFeature } from './export.js';
 export { paths } from './paths.js';

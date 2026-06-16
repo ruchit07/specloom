@@ -13,17 +13,27 @@ import { lint } from './lint.js';
 import { paths } from './paths.js';
 
 // Single source of truth for the pipeline. init.js renders pipeline.loom from this.
+// `band` groups stages by the role that owns them, so a team can hand a feature
+// off across three asynchronous gates: PO → Architect → Dev+QA.
 export const STAGES = [
-  { id: 'discover', personas: ['analyst', 'pm'], outputs: ['goal', 'met'], gate: 'PM approves problem framing' },
-  { id: 'specify', personas: ['pm', 'ux'], outputs: ['requirement', 'ux'], gate: 'architect review' },
-  { id: 'design', personas: ['architect', 'security'], outputs: ['arch', 'iface', 'dec', 'sec', 'nfr'], gate: 'security sign-off' },
-  { id: 'plan', personas: ['engineer'], outputs: ['task'], gate: 'QA testability check' },
-  { id: 'build', personas: ['engineer'], outputs: ['__code__'], gate: 'specloom verify clean' },
-  { id: 'verify', personas: ['qa', 'security'], outputs: ['ver'], gate: 'zero STALE/UNBOUND' },
-  { id: 'ship', personas: ['devops', 'writer', 'release'], outputs: ['ops', 'doc', 'rel'], gate: 'release go/no-go' },
+  { id: 'discover', band: 'po', personas: ['analyst', 'pm'], outputs: ['goal', 'met'], gate: 'PM approves problem framing' },
+  { id: 'specify', band: 'po', personas: ['pm', 'ux'], outputs: ['requirement', 'ux'], gate: 'architect review' },
+  { id: 'design', band: 'architect', personas: ['architect', 'security'], outputs: ['arch', 'iface', 'dec', 'sec', 'nfr'], gate: 'security sign-off' },
+  { id: 'plan', band: 'architect', personas: ['engineer'], outputs: ['task'], gate: 'QA testability check' },
+  { id: 'build', band: 'dev', personas: ['engineer'], outputs: ['__code__'], gate: 'specloom verify clean' },
+  { id: 'verify', band: 'dev', personas: ['qa', 'security'], outputs: ['ver'], gate: 'zero STALE/UNBOUND' },
+  { id: 'ship', band: 'dev', personas: ['devops', 'writer', 'release'], outputs: ['ops', 'doc', 'rel'], gate: 'release go/no-go' },
 ];
 
+// The three role bands, in pipeline order. Each maps to a role command.
+export const BANDS = ['po', 'architect', 'dev'];
+
 const SHIPPED = 'shipped';
+
+export function bandOf(stageId) {
+  const def = STAGES.find((s) => s.id === stageId);
+  return def ? def.band : null;
+}
 
 // Block type → conventional ID prefix (all uppercase, except requirement → REQ).
 export function typePrefix(type) {
@@ -162,10 +172,34 @@ export function flowStatus(root, feature) {
     feature: state.feature,
     slug: state.slug,
     stage: def.id,
+    band: def.band,
     personas: def.personas,
     outputs: def.outputs,
     gate: def.gate,
     folder: `${featRel(root, state.slug)}/`,
+  };
+}
+
+// Role guard for the async team commands: is this feature in `band`'s hands?
+// Returns { ok, stage, band: currentBand, reason }. A role command calls this
+// as its entry precondition and STOPS if `ok` is false — that is what makes the
+// three gates asynchronous (a feature can never be worked out of band).
+export function flowRole(root, feature, band) {
+  if (!BANDS.includes(band)) throw new Error(`unknown band "${band}" (use ${BANDS.join(', ')})`);
+  const state = flowState(root, feature);
+  if (state.stage === SHIPPED) {
+    return { ok: false, stage: SHIPPED, band: null, reason: `${state.feature} is already shipped` };
+  }
+  const cur = bandOf(state.stage);
+  if (cur === band) {
+    return { ok: true, stage: state.stage, band: cur };
+  }
+  const relation = BANDS.indexOf(cur) < BANDS.indexOf(band) ? 'not ready yet' : 'already past your band';
+  return {
+    ok: false,
+    stage: state.stage,
+    band: cur,
+    reason: `${state.feature} is at stage "${state.stage}" (${cur} band) — ${relation} for the ${band} role.`,
   };
 }
 
@@ -211,8 +245,9 @@ export function flowNext(root, feature) {
 }
 
 // Run the current stage's mechanical gate; advance only on pass.
+// `by` records who signed the gate off, for a team's async audit trail.
 // @spec:REQ-FLOW#0b026ae3
-export function flowApprove(root, feature, { src = '.' } = {}) {
+export function flowApprove(root, feature, { src = '.', by = null } = {}) {
   const state = flowState(root, feature);
   if (state.stage === SHIPPED) {
     return { advanced: false, blocked: true, reason: `${state.feature} is already shipped`, stage: SHIPPED };
@@ -259,17 +294,39 @@ export function flowApprove(root, feature, { src = '.' } = {}) {
 
   const from = def.id;
   const to = nextStageId(from);
-  state.gates[from] = 'approved';
+  state.gates[from] = { by: by || null, at: new Date().toISOString() };
   state.stage = to;
   saveState(root, state);
-  return { advanced: true, blocked: false, from, stage: to, shipped: to === SHIPPED };
+  return { advanced: true, blocked: false, from, stage: to, by: by || null, shipped: to === SHIPPED };
 }
 
-export function flowReject(root, feature, reason) {
+// Reject keeps the feature where it is, or — with `to` — bounces it back to an
+// earlier stage so a teammate in a prior band can rework it (e.g. an Architect
+// returning an ambiguous spec to the PO). Reopening clears the target stage's
+// gate and every gate after it.
+export function flowReject(root, feature, reason, { to = null } = {}) {
   const state = flowState(root, feature);
+
+  if (to) {
+    const targetIdx = STAGES.findIndex((s) => s.id === to);
+    if (targetIdx < 0) throw new Error(`unknown stage "${to}" (use ${STAGES.map((s) => s.id).join(', ')})`);
+    for (const s of STAGES.slice(targetIdx)) delete state.gates[s.id];
+    state.stage = to;
+    saveState(root, state);
+    const def = stageDef(to);
+    return {
+      stage: to,
+      reopened: true,
+      message:
+        `${state.feature} reopened at stage "${to}" (${def.band} band). Revise the ${def.id} blocks in ` +
+        `${featRel(root, state.slug)}/ and re-approve.` + (reason ? ` Reason: ${reason}` : ''),
+    };
+  }
+
   const def = stageDef(state.stage);
   return {
     stage: state.stage,
+    reopened: false,
     message:
       `${state.feature} stays at stage "${state.stage}". Revise the ${def.id} blocks in ${featRel(root, state.slug)}/ ` +
       `and re-present for approval.` + (reason ? ` Reason: ${reason}` : ''),

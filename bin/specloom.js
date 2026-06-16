@@ -6,10 +6,11 @@ import { loadWorkspace } from '../src/parser.js';
 import { compile, blockHash } from '../src/compiler.js';
 import { verify, formatFindings, formatGithub } from '../src/verify.js';
 import { lint, formatLint } from '../src/lint.js';
-import { listFlows } from '../src/flow.js';
+import { listFlows, STAGES } from '../src/flow.js';
 import { adapt } from '../src/adapters.js';
 import { init } from '../src/init.js';
-import { startFlow, flowStatus, flowNext, flowApprove, flowReject } from '../src/flow.js';
+import { startFlow, flowStatus, flowRole, flowNext, flowApprove, flowReject } from '../src/flow.js';
+import { execFileSync } from 'node:child_process';
 import { emitCommands } from '../src/command.js';
 import { exportFeature } from '../src/export.js';
 import { paths } from '../src/paths.js';
@@ -54,6 +55,16 @@ function fail(msg) {
   process.exit(2);
 }
 
+// Who signed a gate off: explicit --by, else the local git user.name.
+function approver(flags) {
+  if (flags.by && flags.by !== true) return flags.by;
+  try {
+    return execFileSync('git', ['config', 'user.name'], { encoding: 'utf8' }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 const USAGE = `specloom <command>
 
   init                                                  scaffold specloom/ (specs + flow + docs)
@@ -68,11 +79,13 @@ const USAGE = `specloom <command>
   command [claude|cursor|copilot|windsurf|generic|all]  emit the ship orchestration playbook
   export  [FEAT-001] [--out DIR] [--root .]             render a feature's blocks to markdown docs
   flow start "<requirement>" | --from req.md            begin a feature at stage 1 (discover)
-  flow list                                             every feature and its stage
-  flow status [FEAT-001]                                show stage / persona / outputs / gate
-  flow next   [FEAT-001]                                print the agent instruction for the stage
-  flow approve [FEAT-001] [--src .]                     run the gate; advance on pass (exit 1 if blocked)
-  flow reject  [FEAT-001] "<reason>"                    keep the stage; print revise guidance
+  flow list                                             the board: every feature, stage, band, gate
+  flow status [FEAT-001]                                show stage / band / persona / outputs / gate
+  flow next   [FEAT-001] [--role po|architect|dev]      print the stage instruction (--role guards the band)
+  flow approve [FEAT-001] [--src .] [--by NAME]         run the gate; advance on pass (exit 1 if blocked)
+  flow reject  [FEAT-001] "<reason>" [--to STAGE]       keep the stage, or bounce back to STAGE
+
+Team commands (async handoffs): /specloom-po → /specloom-arch → /specloom-dev   (/specloom-ship = solo, all bands)
 `;
 
 function main() {
@@ -211,9 +224,14 @@ function main() {
               process.stdout.write('no flows yet — run `specloom flow start "<requirement>"`\n');
               break;
             }
+            // The team's sprint board: feature, stage, owning band, current gate.
             for (const s of flows) {
-              const stage = s.stage === 'shipped' ? 'SHIPPED' : s.stage;
-              process.stdout.write(`${s.feature}\t${stage}\t${s.slug}\n`);
+              if (s.stage === 'shipped') {
+                process.stdout.write(`${s.feature}\tSHIPPED\t-\t-\t${s.slug}\n`);
+                continue;
+              }
+              const def = STAGES.find((d) => d.id === s.stage);
+              process.stdout.write(`${s.feature}\t${s.stage}\t${def.band}\t${def.gate}\t${s.slug}\n`);
             }
             break;
           }
@@ -223,7 +241,7 @@ function main() {
             const state = startFlow(root, desc, { from: flags.from || null });
             process.stdout.write(
               `started ${state.feature} (${state.slug}) at stage "${state.stage}"\n` +
-                `seeded specs/${state.slug}/intent.loom\n` +
+                `seeded ${flowStatus(root, state.feature).folder}intent.loom\n` +
                 `next: specloom flow next ${state.feature}\n`,
             );
             break;
@@ -235,7 +253,7 @@ function main() {
               break;
             }
             process.stdout.write(
-              `${s.feature}  stage=${s.stage}\n` +
+              `${s.feature}  stage=${s.stage}  band=${s.band}\n` +
                 `persona(s): ${s.personas.join(' + ')}\n` +
                 `produce:    ${s.outputs.join(', ')} → ${s.folder}\n` +
                 `gate:       ${s.gate}\n`,
@@ -243,21 +261,31 @@ function main() {
             break;
           }
           case 'next': {
+            // With --role, refuse out-of-band work — the async team guard.
+            if (flags.role && flags.role !== true) {
+              const r = flowRole(root, positional[1], flags.role);
+              if (!r.ok) {
+                process.stderr.write(`[specloom] ${r.reason}\n`);
+                process.exit(1);
+              }
+            }
             process.stdout.write(flowNext(root, positional[1]) + '\n');
             break;
           }
           case 'approve': {
-            const r = flowApprove(root, positional[1], { src: flags.src || '.' });
+            const r = flowApprove(root, positional[1], { src: flags.src || '.', by: approver(flags) });
             if (r.blocked) {
               process.stderr.write(`[specloom] gate blocked: ${r.reason}\n`);
               process.exit(1);
             }
-            if (r.shipped) process.stdout.write(`gate passed — ${r.from} approved. Feature is now SHIPPED.\n`);
-            else process.stdout.write(`gate passed — ${r.from} approved. Now at stage "${r.stage}".\n`);
+            const who = r.by ? ` by ${r.by}` : '';
+            if (r.shipped) process.stdout.write(`gate passed — ${r.from} approved${who}. Feature is now SHIPPED.\n`);
+            else process.stdout.write(`gate passed — ${r.from} approved${who}. Now at stage "${r.stage}".\n`);
             break;
           }
           case 'reject': {
-            const r = flowReject(root, positional[1], positional.slice(2).join(' '));
+            const to = flags.to && flags.to !== true ? flags.to : null;
+            const r = flowReject(root, positional[1], positional.slice(2).join(' '), { to });
             process.stdout.write(r.message + '\n');
             break;
           }

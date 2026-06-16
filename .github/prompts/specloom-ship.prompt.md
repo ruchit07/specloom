@@ -6,6 +6,11 @@ state and every gate; the human only answers three in-chat checkpoints.
 Never ask the human to run a command. Never advance past a checkpoint without their explicit
 in-chat approval.
 
+This is the SOLO playbook — it drives all three bands in one session. On a team that hands work
+off asynchronously, use the role commands instead: `/specloom-po` (refine the spec),
+`/specloom-arch` (design + plan), `/specloom-dev` (build → ship). Each owns one band and stops
+at its handoff gate.
+
 ## 0 · Setup (only if specloom/ does not exist yet)
 ```bash
 npx @ruchit07/specloom init   # one command: specloom/ + protocol files + this command, append-safe
